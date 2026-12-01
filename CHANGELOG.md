@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.2.2] - `GATEWAY_REQUIRE_TLS_FOR_AUTH` covers every route
 
 - **`GATEWAY_REQUIRE_TLS_FOR_AUTH` covers every route:** with the switch on, a request that carries an `Authorization` header over plain HTTP from another machine is refused on the status, health, metrics, journal and write audit routes too, as on `POST /command`.
 - **A write confirmation is tied to its protocol:** a `modbus:` node can no longer be prepared as OPC-UA (nor an OPC-UA node as Modbus), the commit is refused when it names another protocol than the preparation, and the audit record says which protocol was prepared.
