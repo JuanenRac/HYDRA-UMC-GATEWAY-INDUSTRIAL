@@ -12,6 +12,7 @@ import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import express from "express";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -22,6 +23,7 @@ import {
   resolveCertAuthAllowedCommonNames,
 } from "../src/auth.js";
 import { CommandDispatcher } from "../src/command.js";
+import { CommandJournal } from "../src/journal.js";
 import { FileCommandAuditLogger, InMemoryCommandAuditLogger } from "../src/audit.js";
 import { MetricsRegistry, metricsEnabled } from "../src/metrics.js";
 import { buildApp } from "../src/server.js";
@@ -128,6 +130,25 @@ describe("GATEWAY_REQUIRE_TLS_FOR_AUTH", () => {
   it("recognises loopback addresses and nothing that merely looks like one", () => {
     for (const ok of ["127.0.0.1", "127.8.9.10", "::1", "::ffff:127.0.0.1"]) expect(isLoopbackAddress(ok)).toBe(true);
     for (const bad of [undefined, "", "128.0.0.1", "10.0.0.1", "::2", "127.0.0.1.evil.example", "::ffff:10.0.0.1"]) expect(isLoopbackAddress(bad), String(bad)).toBe(false);
+  });
+
+  it("covers the read routes too, not only POST /command", async () => {
+    vi.stubEnv("GATEWAY_REQUIRE_TLS_FOR_AUTH", "1");
+    vi.stubEnv("GATEWAY_ALLOW_ANONYMOUS", "1");
+    vi.stubEnv("GATEWAY_METRICS", "1");
+    const outer = express();
+    outer.use((req, _res, next) => {
+      // the test client is on this machine: make it look like another one
+      Object.defineProperty(req.socket, "remoteAddress", { value: "203.0.113.7", configurable: true });
+      next();
+    });
+    outer.use(buildApp({ commandDispatcher: accepting(), auditLogger: new InMemoryCommandAuditLogger(), journal: new CommandJournal({ flushMs: 60_000 }) }));
+    for (const route of ["/health", "/status", "/metrics", "/command/journal"]) {
+      const res = await request(outer).get(route).set("Authorization", "Bearer x");
+      expect(res.status, route).toBe(403);
+      expect(res.body.error, route).toContain("TLS");
+    }
+    expect((await request(outer).get("/health")).status).toBe(200);
   });
 
   it("is off by default (a loopback test client cannot tell, so the switch is checked directly)", async () => {

@@ -229,7 +229,9 @@ export function buildApp(options: BuildAppOptions = {}) {
   const commandAuthConfig = resolveCommandAuthConfig();
   // The identity of HYDRA-UMC-SERVER (GATEWAY_IDENTITY_KEY_FILE, off by default): with it on nothing is open, GET /health and /status included.
   const identityKey = options.identityKey !== undefined ? options.identityKey : resolveIdentityKey();
-  const identityGate = identityKey ? [requireServerIdentity(identityKey)] : [];
+  // GATEWAY_REQUIRE_TLS_FOR_AUTH covers every route, not only POST /command: it goes before whatever looks at a credential.
+  const tlsGate = requireTls ? [requireTlsForCredentials()] : [];
+  const identityGate = [...tlsGate, ...(identityKey ? [requireServerIdentity(identityKey)] : [])];
   const commandAuthMiddleware = commandAuthConfig || certCommonNames.length > 0 || identityKey ? [requireCommandAuth(commandAuthConfig, certCommonNames, identityKey)] : [];
   const rateLimiter = options.rateLimiter ?? new CommandRateLimiter();
   const auditLogger = options.auditLogger ?? new FileCommandAuditLogger();
@@ -401,7 +403,7 @@ export function buildApp(options: BuildAppOptions = {}) {
       next();
     },
     requireCommandRateLimit(rateLimiter),
-    ...(requireTls ? [requireTlsForCredentials()] : []),
+    ...tlsGate,
     ...commandAuthMiddleware,
     async (req, res) => {
       const body = req.body ?? {};
@@ -471,7 +473,7 @@ export function buildApp(options: BuildAppOptions = {}) {
 
   // The change journal: the newest orders and how each ended, behind the same authentication as POST /command. Only while the journal is on.
   if (journal) {
-    app.get("/command/journal", ...commandAuthMiddleware, (req, res) => {
+    app.get("/command/journal", ...tlsGate, ...commandAuthMiddleware, (req, res) => {
       const limit = Number(req.query.limit);
       res.json({ entries: journal.recent(Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 100), ...journal.stats() });
     });
@@ -480,7 +482,7 @@ export function buildApp(options: BuildAppOptions = {}) {
   // The tamper-evident record of what the write gate decided: behind the same authentication as POST /command, and only when writes are on.
   const activeGate = writeGate ?? dispatcher.gate;
   if (activeGate?.enabled) {
-    app.get("/command/write-audit", ...commandAuthMiddleware, (_req, res) => {
+    app.get("/command/write-audit", ...tlsGate, ...commandAuthMiddleware, (_req, res) => {
       const records = activeGate.auditChain();
       res.json({ records, chainIntact: activeGate.verify(records), signed: activeGate.signed, head: chainHead(records) });
     });
