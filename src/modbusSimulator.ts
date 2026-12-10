@@ -14,6 +14,10 @@ export interface SimulatedModbusOptions {
   unitId?: number;
   /** Accept writes but do not apply them (a device that ignores a setpoint): the read back then differs. */
   ignoreWrites?: boolean;
+  /** Take writes and never answer them (the answer lost on the way back). */
+  silentWrites?: boolean;
+  /** Answer a write with another value than the one it carried. */
+  wrongEcho?: boolean;
   /** Answer every request with this exception code. */
   alwaysException?: number;
   /** Wait this long before every answer. */
@@ -43,6 +47,9 @@ export async function startSimulatedModbus(options: SimulatedModbusOptions = {})
   const sockets = new Set<net.Socket>();
 
   const respond = (socket: net.Socket, header: Buffer, pdu: Buffer) => {
+    const isWrite = pdu[0] === 5 || pdu[0] === 6 || pdu[0] === 16;
+    if (isWrite && options.silentWrites) return;
+    if (isWrite && options.wrongEcho) pdu.writeUInt16BE(pdu.readUInt16BE(3) ^ 1, 3);
     const out = Buffer.alloc(7 + pdu.length);
     header.copy(out, 0, 0, 4);
     out.writeUInt16BE(pdu.length + 1, 4);

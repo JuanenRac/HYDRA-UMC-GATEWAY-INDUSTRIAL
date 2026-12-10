@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+- **A Modbus write that got no answer is no longer reported as simply failed:** the PLC may have applied it. The register is now read back: when it holds the value written the answer is verified, otherwise it says `inDoubt: true`. The write is never repeated. The answer of a write is also checked to repeat the address and value that were sent.
+
 ## [0.2.2] - `GATEWAY_REQUIRE_TLS_FOR_AUTH` covers every route
 
 - **`GATEWAY_REQUIRE_TLS_FOR_AUTH` covers every route:** with the switch on, a request that carries an `Authorization` header over plain HTTP from another machine is refused on the status, health, metrics, journal and write audit routes too, as on `POST /command`.

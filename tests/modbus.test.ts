@@ -14,7 +14,7 @@ import path from "node:path";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { buildApp, isLoopbackHost } from "../src/server.js";
-import { decodeWords, encodeWords, modbusWriteRules, parseModbusMap, parseModbusTarget, readBackMatches } from "../src/modbus.js";
+import { createModbusExecutor, decodeWords, encodeWords, modbusWriteRules, parseModbusMap, parseModbusTarget, readBackMatches } from "../src/modbus.js";
 import { startSimulatedModbus, type SimulatedModbusDevice } from "../src/modbusSimulator.js";
 
 const SECRET = "x".repeat(8) + "Abc123!Zq9".repeat(3);
@@ -381,5 +381,42 @@ describe("the token that reads the cell state", () => {
   it("knows which hosts are this machine", () => {
     for (const host of ["localhost", "127.0.0.1", "127.8.9.10", "[::1]"]) expect(isLoopbackHost(host)).toBe(true);
     for (const host of ["192.168.1.10", "127.cell.example.test", "cell.local"]) expect(isLoopbackHost(host)).toBe(false);
+  });
+});
+
+describe("a write whose answer does not come back", () => {
+  async function writeSetpoint(options: Parameters<typeof startSimulatedModbus>[0]) {
+    const plc = await startSimulatedModbus(options);
+    try {
+      const execute = createModbusExecutor(parseModbusMap(JSON.stringify(mapFor(plc.port))));
+      const result = await execute({ protocol: "Modbus", target: "modbus:plc1/setpoint", operation: "write", value: 42 } as never);
+      return { result, writes: plc.requests.filter(([code]) => code === 6).length };
+    } finally {
+      await plc.close();
+    }
+  }
+
+  it("is verified by reading the register when the device applied it, and is not sent twice", async () => {
+    const { result, writes } = await writeSetpoint({ silentWrites: true });
+    expect(result).toMatchObject({ ok: true, verified: true, data: 42 });
+    expect(writes).toBe(1);
+  });
+
+  it("is in doubt when the register does not hold the value", async () => {
+    const { result, writes } = await writeSetpoint({ silentWrites: true, ignoreWrites: true });
+    expect(result).toMatchObject({ ok: false, inDoubt: true });
+    expect(writes).toBe(1);
+  });
+
+  it("does not believe an answer that repeats another value", async () => {
+    const { result } = await writeSetpoint({ wrongEcho: true, ignoreWrites: true });
+    expect(result).toMatchObject({ ok: false, inDoubt: true });
+    expect(result.detail).toContain("does not repeat");
+  });
+
+  it("is a plain failure when the device says no", async () => {
+    const { result } = await writeSetpoint({ alwaysException: 4 });
+    expect(result.ok).toBe(false);
+    expect(result.inDoubt).toBeUndefined();
   });
 });

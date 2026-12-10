@@ -168,6 +168,8 @@ export class ModbusError extends Error {
     message: string,
     /** The exception code of the device, when it answered with one. */
     readonly exceptionCode?: number,
+    /** True when the request had left and no usable answer came back: the device may have carried it out. */
+    readonly sent = false,
   ) {
     super(message);
   }
@@ -189,16 +191,21 @@ export function modbusExchange(device: Pick<ModbusDevice, "host" | "port" | "uni
     const socket = net.createConnection({ host: device.host, port: device.port });
     let received = Buffer.alloc(0);
     let done = false;
-    const finish = (error: Error | null, value?: Buffer) => {
+    let sent = false;
+    const finish = (error: ModbusError | null, value?: Buffer) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       socket.destroy();
-      if (error) reject(error);
+      // an exception code is the device's own "no"; any other failure after the request left says nothing about what the device did
+      if (error) reject(error.exceptionCode === undefined && sent ? new ModbusError(error.message, undefined, true) : error);
       else resolve(value as Buffer);
     };
     const timer = setTimeout(() => finish(new ModbusError(`the device did not answer within ${device.timeoutMs} ms`)), device.timeoutMs);
-    socket.on("connect", () => socket.write(Buffer.concat([header, pdu])));
+    socket.on("connect", () => {
+      sent = true;
+      socket.write(Buffer.concat([header, pdu]));
+    });
     socket.on("error", (error) => finish(new ModbusError(`connection failed: ${error.message}`)));
     socket.on("close", () => finish(new ModbusError("the device closed the connection before it answered")));
     socket.on("data", (chunk) => {
@@ -297,7 +304,7 @@ export async function writeRegister(device: ModbusDevice, reg: ModbusRegister, v
     pdu.writeUInt8(5, 0);
     pdu.writeUInt16BE(reg.address, 1);
     pdu.writeUInt16BE(value ? 0xff00 : 0x0000, 3);
-    await modbusExchange(device, pdu);
+    await writeExchange(device, pdu);
     return;
   }
   if (reg.table !== "holding" || typeof value !== "number") throw new ModbusError("only a holding register or a coil can be written");
@@ -319,7 +326,13 @@ export async function writeRegister(device: ModbusDevice, reg: ModbusRegister, v
     pdu.writeUInt8(words.length * 2, 5);
     words.forEach((word, i) => pdu.writeUInt16BE(word, 6 + i * 2));
   }
-  await modbusExchange(device, pdu);
+  await writeExchange(device, pdu);
+}
+
+/** A write and the check of its answer: functions 5, 6 and 16 answer with the function, the address and the value (or the count) they took. */
+async function writeExchange(device: ModbusDevice, pdu: Buffer): Promise<void> {
+  const answer = await modbusExchange(device, pdu);
+  if (!answer.equals(pdu.subarray(0, 5))) throw new ModbusError("the answer does not repeat the address and value that were written", undefined, true);
 }
 
 /** Whether a value read back is the one that was written (a bit exactly; a number within the tolerance, by default half a step of the scale). */
@@ -340,6 +353,8 @@ export interface ModbusExecutorResult {
   data?: unknown;
   /** false when a write was sent but the value read back differs (or could not be read). */
   verified?: boolean;
+  /** true when a write left, no usable answer came back and the value read back does not settle it: the device may have applied it. */
+  inDoubt?: boolean;
 }
 
 function lookup(map: ModbusMap, target: string): { device: ModbusDevice; reg: ModbusRegister } | string {
@@ -371,7 +386,17 @@ export function createModbusExecutor(map: ModbusMap): (req: CommandRequest) => P
         try {
           await writeRegister(device, reg, value as number | boolean);
         } catch (error) {
-          return { ok: false, detail: `the write failed and was not repeated: ${(error as Error).message}` };
+          if (!(error instanceof ModbusError && error.sent)) return { ok: false, detail: `the write failed and was not repeated: ${(error as Error).message}` };
+          // the request left: read the register to learn what happened, and never write again
+          const lost = `the write was sent and not confirmed (${error.message}); it was not repeated`;
+          let found_: number | boolean;
+          try {
+            found_ = await readRegister(device, reg);
+          } catch (readError) {
+            return { ok: false, inDoubt: true, detail: `${lost}; the register could not be read back (${(readError as Error).message}), so it may have been applied` };
+          }
+          if (readBackMatches(reg, value as number | boolean, found_)) return { ok: true, verified: true, data: found_, detail: `${lost}; the register reads back the value written` };
+          return { ok: false, inDoubt: true, data: found_, detail: `${lost}; the register reads ${String(found_)}, not ${String(value)}` };
         }
         let readBack: number | boolean;
         try {
