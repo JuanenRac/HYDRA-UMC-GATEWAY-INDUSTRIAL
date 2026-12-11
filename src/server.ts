@@ -30,6 +30,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { probeHttp, probeMqtt, probeMtconnect, probeOpcUa, probeTcp, resolveProbeMode, type ProbeMode, type ProbeResult } from "./probes.js";
 import { MetricsRegistry, metricsEnabled } from "./metrics.js";
 import { strictTargetsEnabled, targetFormatProblem } from "./targets.js";
+import { guardServer } from "./hostGuard.js";
 import { readPackageVersion } from "./version.js";
 import {
   CommandDispatcher,
@@ -692,6 +693,7 @@ function main() {
     console.log(" CHILDREN: OPC-UA (4840) / MQTT (1883) / MTConnect (5000) - see docker-compose.yml");
     console.log("=================================================");
   });
+  guardServer(listener, bindHost, (process.env.GATEWAY_IDENTITY_KEY_FILE ?? "").trim() !== "");
 
   // A clean stop: no new connections, the audit log flushed to disk, and an end after at most five seconds if a connection will not let go.
   const shutdown = (signal: string) => {

@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A web page can no longer use this service through the browser of its own machine:** with no token configured, a page opened on the same computer could point its domain at 127.0.0.1 (DNS rebinding) and reach the HTTP API. While the service listens on loopback with no token, a request whose `Host` or `Origin` header does not name this machine now gets `421`; `HYDRA_UMC_GATEWAY_INDUSTRIAL_ALLOWED_HOSTS` lists other names to accept (comma separated). A service with a token is not affected.
+
 - **A Modbus write that got no answer is no longer reported as simply failed:** the PLC may have applied it. The register is now read back: when it holds the value written the answer is verified, otherwise it says `inDoubt: true`. The write is never repeated. The answer of a write is also checked to repeat the address and value that were sent.
 
 ## [0.2.2] - `GATEWAY_REQUIRE_TLS_FOR_AUTH` covers every route
