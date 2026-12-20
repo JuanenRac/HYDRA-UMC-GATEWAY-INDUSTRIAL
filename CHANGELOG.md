@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Measure the test coverage in CI.
+
 ### Changed
 
 - The name and e-mail of the author are now in the file headers.
