@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- The name and e-mail of the author are now in the file headers.
+
 - **semver is at 7.8.6 or later:** the JSON web token library brought an older one with a known advisory; an override in `package.json` holds the fixed version.
 
 ## [0.2.4] - Current shared tools and README, no scheduled workflows
