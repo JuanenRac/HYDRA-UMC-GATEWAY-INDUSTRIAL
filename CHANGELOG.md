@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A listen port is read as plain decimal digits only:** `HYDRA_UMC_GATEWAY_PORT` and `PORT` went through `Number()`, which also reads `0x50`, `1e3`, `80.0` and `+80` as ports. Such a value now falls back like any other invalid one. Tests for the exact limits and these forms in `tests/portConfig.test.ts`.
+
 ### Added
 
 - Measure the test coverage in CI.
