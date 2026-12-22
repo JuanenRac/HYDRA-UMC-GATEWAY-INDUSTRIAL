@@ -19,8 +19,11 @@ export interface ResolvedPort {
 
 function parsePort(raw: string | undefined): number | undefined {
   if (raw === undefined || raw.trim() === "") return undefined;
-  const value = Number(raw);
-  return Number.isInteger(value) && value > 0 && value < 65536 ? value : undefined;
+  // Plain decimal digits only: Number() also reads "0x50", "1e3", "80.0" and "+80" as ports.
+  const text = raw.trim();
+  if (!/^[0-9]+$/.test(text)) return undefined;
+  const value = Number(text);
+  return value > 0 && value < 65536 ? value : undefined;
 }
 
 export function resolveServicePort(
