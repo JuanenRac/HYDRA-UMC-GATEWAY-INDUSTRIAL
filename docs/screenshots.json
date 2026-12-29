@@ -1,0 +1,27 @@
+{
+  "screens": [
+    {
+      "file": "api.png",
+      "alt": {
+        "en": "Gateway status",
+        "es": "Estado de la pasarela",
+        "fr": "État de la passerelle",
+        "it": "Stato del gateway",
+        "de": "Status des Gateways",
+        "zh": "网关状态",
+        "ja": "ゲートウェイの状態",
+        "pt": "Estado do gateway"
+      },
+      "caption": {
+        "en": "`/status` reports which of the industrial services answer, and a command without a token is refused.",
+        "es": "`/status` indica qué servicios industriales responden, y una orden sin token se rechaza.",
+        "fr": "`/status` indique quels services industriels répondent, et une commande sans jeton est refusée.",
+        "it": "`/status` indica quali servizi industriali rispondono, e un comando senza token viene rifiutato.",
+        "de": "`/status` zeigt, welche Industriedienste antworten, und ein Befehl ohne Token wird abgelehnt.",
+        "zh": "`/status` 报告哪些工业服务有响应，没有令牌的指令会被拒绝。",
+        "ja": "`/status` はどの産業用サービスが応答するかを示し、トークンのないコマンドは拒否されます。",
+        "pt": "`/status` indica que serviços industriais respondem, e um comando sem token é recusado."
+      }
+    }
+  ]
+}

@@ -143,6 +143,16 @@ standalone: this Gateway on `8000`, OPC-UA on `4840`, MQTT on `1883`,
 MTConnect on `5000`. `GET http://localhost:8000/status` reports the
 Gateway's own version and which children it expects to reach.
 
+## 🖼️ Screenshots
+
+Captured on a test bench with made-up sample data and no real installation behind them.
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="Gateway status" width="100%">
+</p>
+
+<p align="center"><em>`/status` reports which of the industrial services answer, and a command without a token is refused.</em></p>
+
 ## ⚙️ Configuration
 
 The listen port is read from `HYDRA_UMC_GATEWAY_PORT` first. The shared `PORT` still works as a last resort and prints a warning, so an environment file shared by several services cannot move the gateway onto another service's port by accident; the container health check follows the same order.
@@ -247,7 +257,7 @@ HYDRA-UMC-GATEWAY-INDUSTRIAL/
 │   └── metrics.ts             Prometheus metrics (GET /metrics exists only with GATEWAY_METRICS=1)
 ├── tests/                     Real vitest suite (probes, protocol probes, server, command, auth, audit, rate limit, TLS, options)
 ├── docs/                      Documentation and mapping reference
-├── images/                    Media and diagrams
+├── images/                    README banner and screenshots
 ├── scripts/                   Utility scripts (bump-version.mjs)
 ├── tools/                     project tools and CI checks
 ├── .github/                   CI workflow and issue templates
