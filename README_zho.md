@@ -147,6 +147,16 @@ docker compose up --build
 `GET http://localhost:8000/status` 会报告本网关自身的版本以及它预期
 能够连接到的子项目。
 
+## 🖼️ 屏幕截图
+
+在测试台上使用虚构的示例数据截取，背后没有真实的安装。
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="网关状态" width="100%">
+</p>
+
+<p align="center"><em>`/status` 报告哪些工业服务有响应，没有令牌的指令会被拒绝。</em></p>
+
 ## ⚙️ 配置
 
 监听端口首先从 `HYDRA_UMC_GATEWAY_PORT` 读取。共享的 `PORT` 仍可作为最后手段并会打印警告，这样多个服务共用的环境文件就不会意外把网关移到另一个服务的端口上；容器健康检查遵循相同的顺序。
@@ -251,7 +261,7 @@ HYDRA-UMC-GATEWAY-INDUSTRIAL/
 │   └── metrics.ts             Prometheus 指标 (仅当 GATEWAY_METRICS=1 时才有 GET /metrics)
 ├── tests/                     真实的 vitest 套件（probes、协议探测、server、command、认证、审计、限速、TLS、选项）
 ├── docs/                      文档与映射参考
-├── images/                    媒体与图表
+├── images/                    README 横幅和截图
 ├── scripts/                   实用脚本（bump-version.mjs）
 ├── tools/                     项目工具和 CI 检查
 ├── .github/                   CI 工作流和 Issue 模板

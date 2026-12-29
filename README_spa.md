@@ -143,6 +143,16 @@ forma independiente: este Gateway en `8000`, OPC-UA en `4840`, MQTT en
 `1883`, MTConnect en `5000`. `GET http://localhost:8000/status` reporta
 la versión propia del Gateway y qué hijos espera poder alcanzar.
 
+## 🖼️ Capturas de pantalla
+
+Capturadas en un banco de pruebas con datos de ejemplo inventados y sin ninguna instalación real detrás.
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="Estado de la pasarela" width="100%">
+</p>
+
+<p align="center"><em>`/status` indica qué servicios industriales responden, y una orden sin token se rechaza.</em></p>
+
 ## ⚙️ Configuración
 
 El puerto de escucha se lee primero de `HYDRA_UMC_GATEWAY_PORT`. El `PORT` compartido sigue valiendo como último recurso y avisa por consola, de modo que un fichero de entorno compartido por varios servicios no pueda mover la pasarela al puerto de otro servicio por accidente; el control de salud del contenedor sigue el mismo orden.
@@ -248,7 +258,7 @@ HYDRA-UMC-GATEWAY-INDUSTRIAL/
 │   └── metrics.ts             Métricas de Prometheus (GET /metrics solo existe con GATEWAY_METRICS=1)
 ├── tests/                     Suite vitest real (probes, sondas de protocolo, server, command, auth, auditoría, límite de tasa, TLS, opciones)
 ├── docs/                      Documentación y referencia de mapeo
-├── images/                    Medios y diagramas
+├── images/                    Banner y capturas del README
 ├── scripts/                   Scripts de utilidad (bump-version.mjs)
 ├── tools/                     herramientas del proyecto y comprobaciones del CI
 ├── .github/                   flujo de CI y plantillas de incidencias

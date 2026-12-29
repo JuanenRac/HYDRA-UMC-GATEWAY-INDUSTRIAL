@@ -144,6 +144,16 @@ MTConnect sur `5000`. `GET http://localhost:8000/status` rapporte la
 version propre du Gateway et les enfants qu'il s'attend à pouvoir
 joindre.
 
+## 🖼️ Captures d'écran
+
+Capturées sur un banc d'essai avec des données d'exemple fictives et sans installation réelle derrière.
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="État de la passerelle" width="100%">
+</p>
+
+<p align="center"><em>`/status` indique quels services industriels répondent, et une commande sans jeton est refusée.</em></p>
+
 ## ⚙️ Configuration
 
 Le port d'écoute est lu d'abord dans `HYDRA_UMC_GATEWAY_PORT`. Le `PORT` partagé reste valable en dernier recours et affiche un avertissement, de sorte qu'un fichier d'environnement partagé par plusieurs services ne puisse pas déplacer la passerelle sur le port d'un autre service par accident ; le contrôle de santé du conteneur suit le même ordre.
@@ -249,7 +259,7 @@ HYDRA-UMC-GATEWAY-INDUSTRIAL/
 │   └── metrics.ts             Métriques Prometheus (GET /metrics n'existe qu'avec GATEWAY_METRICS=1)
 ├── tests/                     Vraie suite vitest (probes, sondes de protocole, server, command, auth, audit, limite de débit, TLS, options)
 ├── docs/                      Documentation et référence de mappage
-├── images/                    Médias et diagrammes
+├── images/                    Bannière et captures du README
 ├── scripts/                   Scripts utilitaires (bump-version.mjs)
 ├── tools/                     outils du projet et vérifications de la CI
 ├── .github/                   workflow de CI et modèles de tickets

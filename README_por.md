@@ -133,6 +133,16 @@ docker compose up --build
 
 Isto inicia os 4 serviços nas mesmas portas a que cada um já se liga isoladamente: este Gateway em `8000`, OPC-UA em `4840`, MQTT em `1883`, MTConnect em `5000`. `GET http://localhost:8000/status` reporta a versão do próprio Gateway e que filhos espera alcançar.
 
+## 🖼️ Capturas de ecrã
+
+Capturadas numa bancada de testes com dados de exemplo inventados e sem qualquer instalação real por trás.
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="Estado do gateway" width="100%">
+</p>
+
+<p align="center"><em>`/status` indica que serviços industriais respondem, e um comando sem token é recusado.</em></p>
+
 ## ⚙️ Configuração
 
 A porta de escuta é lida primeiro de `HYDRA_UMC_GATEWAY_PORT`. O `PORT` partilhado continua a valer como último recurso e mostra um aviso, para que um ficheiro de ambiente partilhado por vários serviços não possa mudar o gateway para a porta de outro serviço por acidente; a verificação de saúde do contentor segue a mesma ordem.
@@ -230,7 +240,7 @@ HYDRA-UMC-GATEWAY-INDUSTRIAL/
 │   └── metrics.ts             Métricas do Prometheus (GET /metrics só existe com GATEWAY_METRICS=1)
 ├── tests/                     Suite vitest real (sondas, sondas de protocolo, servidor, comandos, autenticação, auditoria, limite de ritmo, TLS, opções)
 ├── docs/                      Documentação e referência de mapeamento
-├── images/                    Multimédia e diagramas
+├── images/                    Banner e capturas do README
 ├── scripts/                   Scripts utilitários (bump-version.mjs)
 ├── tools/                     ferramentas do projeto e verificações da CI
 ├── .github/                   fluxo de CI e modelos de problemas

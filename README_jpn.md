@@ -152,6 +152,16 @@ OPC-UA は `4840`、MQTT は `1883`、MTConnect は `5000` です。
 `GET http://localhost:8000/status` は、本ゲートウェイ自身のバージョン
 と、それが到達を期待している子プロジェクトを報告します。
 
+## 🖼️ スクリーンショット
+
+テストベンチで架空のサンプルデータを使って撮影したもので、実際の設備は接続されていません。
+
+<p align="center">
+  <img src="images/screenshots/api.png" alt="ゲートウェイの状態" width="100%">
+</p>
+
+<p align="center"><em>`/status` はどの産業用サービスが応答するかを示し、トークンのないコマンドは拒否されます。</em></p>
+
 ## ⚙️ 設定
 
 待ち受けポートは、まず `HYDRA_UMC_GATEWAY_PORT` から読み取ります。共有の `PORT` は最後の手段として引き続き使え、警告を表示します。そのため、複数のサービスで共有する環境ファイルがゲートウェイを他のサービスのポートへうっかり移すことはありません。コンテナのヘルスチェックも同じ順序に従います。
@@ -257,7 +267,7 @@ HYDRA-UMC-GATEWAY-INDUSTRIAL/
 │   └── metrics.ts             Prometheus メトリクス (GET /metrics は GATEWAY_METRICS=1 のときだけ存在)
 ├── tests/                     実際の vitest スイート（probes、プロトコルプローブ、server、command、認証、監査、レート制限、TLS、オプション）
 ├── docs/                      ドキュメントとマッピングリファレンス
-├── images/                    メディアと図表
+├── images/                    README のバナーとスクリーンショット
 ├── scripts/                   ユーティリティスクリプト（bump-version.mjs）
 ├── tools/                     プロジェクトのツールと CI の検査
 ├── .github/                   CI ワークフローと Issue テンプレート
