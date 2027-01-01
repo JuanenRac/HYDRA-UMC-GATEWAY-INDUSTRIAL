@@ -334,6 +334,8 @@ export class WriteGate {
     const cell = await this.cellProblem();
     if (cell) return this.refuse("commit_refused", caller, entry.target, cell);
     this.record("write_committed", caller, entry.target, `value ${JSON.stringify(entry.value)} released to the executor`);
+    // the record of this very decision may be the one that did not reach the disk: then the write does not leave either
+    if (this.auditSinkFailures > 0) return this.refuse("commit_refused", caller, entry.target, "the audit trail could not be written to disk: the write was not sent");
     return { ok: true, target: entry.target, value: entry.value };
   }
 

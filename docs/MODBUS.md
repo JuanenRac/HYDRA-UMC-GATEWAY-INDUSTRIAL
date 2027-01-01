@@ -7,7 +7,7 @@ The adapter lets `POST /command` read, and under strict conditions write, the re
 A register can move a machine. A write therefore needs all of this, and the gateway refuses at the first thing missing:
 
 1. `GATEWAY_WRITES=1`, which is off by default, and a source of the safety state of the cell (`GATEWAY_CELL_STATE_URL`: `GET /state` of HYDRA-UMC-SAFETY-ZONES, never a `/health` route).
-2. A register that the map lists as `writable`, with its own `min` and `max`. Nothing else in the map, and nothing outside it, can be written.
+2. A register that the map lists as `writable`, with its own `min` and `max`. Nothing else in the map, and nothing outside it, can be written. The range has to hold for the value once rounded to a step of the scale, and a `tolerance` cannot be larger than one step.
 3. A token whose `role` (or `roles`) holds `admin`, with the scopes `modbus:write` and `modbus:write_commit`.
 4. The two steps of the write gate: `write` checks everything and hands out a confirmation id that expires and can be used once, by the same caller; `write_commit` asks the state of the cell again and only then releases the write.
 5. After the write the register is read back and compared with the value written. A value that does not come back is reported as `write_unverified`, and the write is not repeated.

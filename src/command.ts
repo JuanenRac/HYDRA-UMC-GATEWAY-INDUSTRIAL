@@ -71,7 +71,7 @@ export const GATED_WRITE_PROTOCOLS: readonly Protocol[] = ["OPC-UA", "Modbus"];
 /** The role a caller must hold to write to a Modbus controller. */
 export const MODBUS_WRITE_ROLE = "admin";
 
-export type CommandOutcome =
+export type CommandOutcome = { /** For a committed write: the value the gate released. */ written?: unknown } & (
   | { status: "accepted"; latencyMs: number; /** What the executor returned (the value of a read, or the value read back after a write). */ result?: unknown }
   // The write was sent, but the value read back from the device is not the one written (or could not be read): the order is NOT done, and the caller must not believe it was.
   | { status: "write_unverified"; reason: string; readBack?: unknown; latencyMs: number }
@@ -86,7 +86,7 @@ export type CommandOutcome =
   | { status: "rejected_backpressure"; reason: string }
   | { status: "timeout"; reason: string }
   | { status: "downstream_unreachable"; reason: string }
-  | { status: "executor_error"; reason: string };
+  | { status: "executor_error"; reason: string });
 
 export type CommandExecutor = (req: CommandRequest) => Promise<{
   ok: boolean;
@@ -104,7 +104,10 @@ export type CommandExecutor = (req: CommandRequest) => Promise<{
 // The topics an MQTT "publish" may target when nothing else is configured: a namespace of the gateway's own. The bridges' own command topics (hydra/bridges/...) are never
 // reachable through the gateway, whatever is configured, because a free publish there would be an unauthenticated order to a machine.
 export const DEFAULT_MQTT_PUBLISH_TOPICS: readonly string[] = ["hydra/gateway/#"];
-const NEVER_PUBLISH_PREFIXES: readonly string[] = ["hydra/bridges/", "vda5050/", "$SYS/", "$"];
+const NEVER_PUBLISH_PREFIXES: readonly string[] = ["hydra/bridges/", "vda5050/", "uagv/", "$SYS/", "$"];
+// of the ecosystem's own namespace only the gateway's part is free: the rest carries orders and safety states (the global stop among them)
+const ECOSYSTEM_PREFIX = "hydra/";
+const OWN_PREFIX = "hydra/gateway/";
 
 /** MQTT topic-vs-filter match for a concrete topic (`+` one level, `#` the rest). */
 export function mqttTopicMatches(topic: string, filter: string): boolean {
@@ -124,6 +127,7 @@ export function mqttTopicMatches(topic: string, filter: string): boolean {
 export function mqttPublishTopicProblem(topic: string, allowedFilters: readonly string[]): string | null {
   if (topic === "" || /[+#]/.test(topic) || topic.includes(String.fromCharCode(0))) return "an MQTT publish needs a concrete topic (no wildcards)";
   if (NEVER_PUBLISH_PREFIXES.some(prefix => topic.startsWith(prefix))) return `the gateway never publishes to '${topic}' (bridge command and system topics are reserved)`;
+  if (topic.startsWith(ECOSYSTEM_PREFIX) && !topic.startsWith(OWN_PREFIX)) return `the gateway never publishes to '${topic}' (of '${ECOSYSTEM_PREFIX}' only '${OWN_PREFIX}' is the gateway's)`;
   if (!allowedFilters.some(filter => mqttTopicMatches(topic, filter))) return `'${topic}' is outside the topics this gateway may publish to`;
   return null;
 }
@@ -250,7 +254,8 @@ export class CommandDispatcher {
         const outcome = await this.run({ protocol: req.protocol, operation: "write", target, value: decision.value, timeoutMs: this.writeTimeoutMs, caller, roles: req.roles }, (late) => gate.recordExecution(caller, target, `late result: ${late}`));
         if (outcome.status === "rejected_backpressure" || outcome.status === "rejected_unauthorized") gate.recordNotSent(caller, target, outcome.status);
         else gate.recordExecution(caller, target, outcome.status);
-        return outcome;
+        // a commit request carries no value: the one released by the gate is what the journal has to keep
+        return { ...outcome, written: decision.value };
       }
     }
     return this.run(req);

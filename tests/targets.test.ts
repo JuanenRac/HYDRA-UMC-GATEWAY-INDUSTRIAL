@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { strictTargetsEnabled, targetFormatProblem } from "../src/targets.js";
 
 const OPC_VALID = [
-  "ns=1;s=HydraNode_1.SwarmOnline",
+  "ns=2;s=HydraNode_1.SwarmOnline",
   "i=2253",
   "ns=0;i=85",
   "ns=65535;i=1",

@@ -457,7 +457,7 @@ export function buildApp(options: BuildAppOptions = {}) {
         caller: req.commandCaller ?? null,
         roles: req.commandRoles ?? [],
       });
-      const journaled = journalValue(outcome, value);
+      const journaled = journalValue(outcome, outcome.written ?? value);
       journal?.record({
         atMs: Date.now(),
         protocol,

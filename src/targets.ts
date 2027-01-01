@@ -23,7 +23,7 @@ const MODBUS_TARGET = /^modbus:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\/[A-Za-z0-9][A-Za
 export function targetFormatProblem(protocol: Protocol, target: string): string | null {
   switch (protocol) {
     case "OPC-UA":
-      return OPC_UA_NODE_ID.test(target) ? null : 'an OPC-UA target is a NodeId such as "ns=1;s=HydraNode_1.SwarmOnline" or "i=2253"';
+      return OPC_UA_NODE_ID.test(target) ? null : 'an OPC-UA target is a NodeId such as "ns=2;s=HydraNode_1.SwarmOnline" or "i=2253"';
     case "MTConnect":
       return !target.includes("..") && MTCONNECT_PATH.test(target) ? null : 'an MTConnect target is a path of the agent such as "/current", "/sample?from=10&count=5" or "/HydraNode_1/probe"';
     case "Modbus":
