@@ -178,6 +178,8 @@ Node.js 20 以上と npm が必要です。
 npm install
 npm test
 npm run build
+# the gateway does not start without a secret (PowerShell: $env:GATEWAY_JWT_SECRET="<32+ random characters>")
+export GATEWAY_JWT_SECRET="$(openssl rand -hex 32)"
 npm start
 ```
 
@@ -214,7 +216,7 @@ esbuild を使用してサーバーを単一のデプロイ可能なファイル
 npm start
 ```
 
-サーバーは `0.0.0.0:8000` でリッスンします——`GET /health` は子サービスへ
+サーバーは `127.0.0.1:8000` でリッスンします——`GET /health` は子サービスへ
 のプローブを行わない高速な生存確認です（`hydra-umc.project.json` 自身の
 `service.health_path` はここを指します）。一方 `GET /status` は本物の詳細
 診断で、本ゲートウェイ自身のバージョンと、それがフロントに立っている各子
@@ -224,15 +226,18 @@ npm start
 認可されていない操作、および不正な形式のリクエスト：
 
 ```bash
-curl -X POST http://localhost:8000/command -H "Content-Type: application/json" \
+# POST /command needs a token signed with GATEWAY_JWT_SECRET; this one lasts one hour
+TOKEN=$(node -e 'const c=require("crypto"),b=o=>Buffer.from(JSON.stringify(o)).toString("base64url"),h=b({alg:"HS256",typ:"JWT"})+"."+b({sub:"demo",scope:"opc-ua:read opc-ua:write",exp:Math.floor(Date.now()/1000)+3600});console.log(h+"."+c.createHmac("sha256",process.env.GATEWAY_JWT_SECRET).update(h).digest("base64url"))')
+
+curl -X POST http://localhost:8000/command -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"protocol":"OPC-UA","operation":"read","target":"ns=2;s=Line1.Status"}'
 # 502 {"status":"downstream_unreachable","reason":"TCP connect to opcua-server:4840 timed out after 2000ms"}
 
-curl -X POST http://localhost:8000/command -H "Content-Type: application/json" \
+curl -X POST http://localhost:8000/command -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"protocol":"OPC-UA","operation":"write","target":"ns=2;s=Line1.SetPoint"}'
 # 403 {"status":"rejected_unauthorized","reason":"operation \"write\" is not allowlisted for OPC-UA"}
 
-curl -X POST http://localhost:8000/command -H "Content-Type: application/json" -d '{"protocol":"OPC-UA"}'
+curl -X POST http://localhost:8000/command -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"protocol":"OPC-UA"}'
 # 400 {"error":"protocol, operation and target are required strings"}
 ```
 

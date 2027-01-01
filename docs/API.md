@@ -6,11 +6,12 @@ live reachability check of the three protocol bridges this Gateway
 fronts (HYDRA-UMC-OPCUA-SERVER, HYDRA-UMC-MQTT-BROKER,
 HYDRA-UMC-MTCONNECT-ADAPTER) into a single status surface.
 
-Listens on `0.0.0.0:8000` by default (`HYDRA_UMC_GATEWAY_PORT` env var to override).
-`GET /health` and `GET /status` have no application-level authentication
-(internal/same-network use, real TLS/mTLS below is this gateway's own
-transport-level control instead). `POST /command` additionally supports
-opt-in per-caller JWT authentication - see below.
+Listens on `127.0.0.1:8000` by default (`HYDRA_UMC_GATEWAY_PORT` changes the port,
+`GATEWAY_BIND_HOST` the interface; the container image sets `0.0.0.0`).
+`GET /health` and `GET /status` have no application-level authentication unless
+`GATEWAY_IDENTITY_KEY_FILE` is set. `POST /command` needs a token: the gateway
+does not start without `GATEWAY_JWT_SECRET` (or one of the other identities
+below) unless `GATEWAY_ALLOW_ANONYMOUS=1`.
 
 ---
 
@@ -32,9 +33,9 @@ which of the three modes (plain HTTP / TLS / mutual TLS) is active.
 
 ## Security: per-command caller authentication (`POST /command`)
 
-Opt-in via `GATEWAY_JWT_SECRET`. Unset (the default), `POST /command`
-has no caller authentication beyond `src/command.ts`'s own allowlist -
-the startup banner's `COMMAND AUTH:` line says so in plain text. Set,
+`GATEWAY_JWT_SECRET` (32 characters or more). The gateway refuses to start without
+it unless `GATEWAY_ALLOW_ANONYMOUS=1` states that this is an open lab gateway, or an
+identity key or a client-certificate list takes its place (see the table below). With it,
 every `POST /command` request must carry `Authorization: Bearer <token>`,
 a JWT signed with that same secret using HS256 (the algorithm is pinned
 explicitly in [`src/auth.ts`](../src/auth.ts), never left to the
@@ -155,15 +156,16 @@ On `SIGTERM` or `SIGINT` the gateway stops accepting connections, closes the idl
 ## `POST /command`
 
 The v0 command surface is deliberately read-oriented: only explicitly
-allowlisted operations are accepted (`read` for OPC-UA/MTConnect and `publish`
-for MQTT). It rejects other operations with `403`, applies bounded shared
+allowlisted operations are accepted (`read` for OPC-UA/MTConnect, `publish`
+for MQTT and, with `GATEWAY_MODBUS_MAP_FILE`, `read` for Modbus). It rejects other operations with `403`, applies bounded shared
 concurrency (`429`), and returns `504` when an executor exceeds its request
 budget. A `504` means the caller's response budget expired; it does **not**
 claim that a downstream operation was cancelled. The dispatcher keeps that
 capacity slot reserved until the underlying executor actually settles, so a
 slow or stuck child cannot repeatedly time out and bypass backpressure.
 
-No protocol-level write is implemented yet. The default executor makes the
+Modbus is the only protocol whose operations are really performed (see
+[MODBUS.md](MODBUS.md)). For the other three the default executor makes the
 same real reachability probe used by `GET /status`: when the target child is
 reachable it answers `501` with outcome `probe_only` (the child answered, but
 **nothing was executed** - a caller must not read it as a carried-out order), and
@@ -194,21 +196,21 @@ publish there would be an unauthenticated order to a machine. A refused topic is
 | `GATEWAY_METRICS` | unset | `1` serves `GET /metrics`. |
 | `GATEWAY_COMMAND_RATE_MAX`, `GATEWAY_COMMAND_RATE_WINDOW_MS` | `60`, `60000` | Rate limit of `POST /command` per caller: an in-memory, fixed-window limiter answers `429` once a caller sends more than the maximum requests within the window (60 per minute by default). It bounds the rate over time; the concurrency limit above bounds what is in flight at once. |
 
-**Request validation.** `protocol` must be exactly `OPC-UA`, `MQTT` or `MTConnect`, `operation` (at most 64 characters) and `target` (at most 512) must not be empty, and `timeoutMs`, when present, must be a positive number of at most 30000: anything else is a `400` with a JSON body (a malformed JSON body too, and an unexpected failure is a plain `500 {"error":"internal error"}`: an answer never carries a stack trace or a server path). The bridges' command topics (`hydra/bridges/...`, `vda5050/...`) and `$SYS` are never reachable through an MQTT `publish`.
+**Request validation.** `protocol` must be exactly `OPC-UA`, `MQTT`, `MTConnect` or `Modbus`, `operation` (at most 64 characters) and `target` (at most 512) must not be empty, and `timeoutMs`, when present, must be a positive number of at most 30000: anything else is a `400` with a JSON body (a malformed JSON body too, and an unexpected failure is a plain `500 {"error":"internal error"}`: an answer never carries a stack trace or a server path). The bridges' command topics (`hydra/bridges/...`, `vda5050/...`) and `$SYS` are never reachable through an MQTT `publish`.
 
 **Audit trail.** Every attempt is logged (`logs/command-audit.log`, rotated at 10 MiB) with its outcome, the caller, the peer address, the user agent, the duration and, on a mutual-TLS connection, the client certificate subject; an attempt whose client hung up before the answer is logged too, with `aborted: true`.
 
 ## Writes to a controller (`write`, `write_commit`)
 
-Off by default: with `GATEWAY_WRITES` unset, `write` and `write_commit` are not operations of the gateway (`403`, `rejected_unauthorized`), for any protocol. Only OPC-UA has them. `GATEWAY_WRITES=1` also needs
-`GATEWAY_WRITE_RULES_FILE` and `GATEWAY_CELL_STATE_URL`, and the gateway refuses to start without them (it would either refuse everything or write blind); the start announces that writes are on.
+Off by default: with `GATEWAY_WRITES` unset, `write` and `write_commit` are not operations of the gateway (`403`, `rejected_unauthorized`), for any protocol. OPC-UA and Modbus have them. `GATEWAY_WRITES=1` also needs
+`GATEWAY_CELL_STATE_URL` and rules (`GATEWAY_WRITE_RULES_FILE`, or a Modbus map with writable registers), and the gateway refuses to start without them (it would either refuse everything or write blind); the start announces that writes are on.
 
 1. **A rule for every node.** `GATEWAY_WRITE_RULES_FILE` is a JSON list; each rule names one exact NodeId (no wildcards), its `type` (`number`, `boolean`, `string`) and, for a number, `min` and `max` (an unbounded setpoint is not a rule) or `values`. A node with no rule cannot be written; a bad rule stops the start.
 2. **Two steps.** `{"protocol": "OPC-UA", "operation": "write", "target": "ns=2;s=Line1.Setpoint", "value": 42}` checks the node, the value and the cell, writes nothing, and answers `202` with `{"status": "write_prepared", "confirmId", "expiresAtMs"}`.
    `{"operation": "write_commit", "target": ..., "confirmId": ...}` releases it: the id lasts `GATEWAY_WRITE_CONFIRM_TTL_MS` (default 30000, at most 300000), can be used once and only by the caller it was handed to (the `sub` of the token); a wrong try burns it. The confirmation is also tied to the protocol of the first step: a `modbus:` node is only prepared with `Modbus`, and a commit that names another protocol is refused. A refusal is `403` `rejected_write` with the reason.
-3. **The state of the cell.** Both steps read `GATEWAY_CELL_STATE_URL` (a GET answering the `SafetyState` of the SDK: `{"state": "READY", "timestamp_utc": "..."}`). Only a READY not older than `GATEWAY_CELL_STATE_MAX_AGE_MS` (default 2000) lets a write through; INHIBITED, FAULT, SAFE_STOP, an old reading, an unreadable one or no source refuse. When that service asks for a credential, `GATEWAY_CELL_STATE_TOKEN_FILE` names a file with the token, which is sent as `Authorization: Bearer` (unset by default: no header). With a token no redirection is followed, and the gateway refuses to start if the URL is plain `http://` to another machine, unless `GATEWAY_CELL_STATE_ALLOW_PLAINTEXT=1`.
+3. **The state of the cell.** Both steps read `GATEWAY_CELL_STATE_URL` (a GET answering the `SafetyState` of the SDK: `{"state": "READY", "timestamp_utc": "..."}`). Only a READY not older than `GATEWAY_CELL_STATE_MAX_AGE_MS` (default 2000) lets a write through; INHIBITED, FAULT, SAFE_STOP, an old reading, an unreadable one or no source refuse. The URL to use is `GET /state` of HYDRA-UMC-SAFETY-ZONES (`http://<host>:<port>/state`, with its token in `GATEWAY_CELL_STATE_TOKEN_FILE`): the state is read from its `sdkSafetyState`; its signature is not checked. Do not point it at a `/health` route (HYDRA-UMC-SERVER's says READY about its own process, not about the cell): an answer with `service` or `checks` is refused as not being a cell state. When that service asks for a credential, `GATEWAY_CELL_STATE_TOKEN_FILE` names a file with the token, which is sent as `Authorization: Bearer` (unset by default: no header). With a token no redirection is followed, and the gateway refuses to start if the URL is plain `http://` to another machine, unless `GATEWAY_CELL_STATE_ALLOW_PLAINTEXT=1`.
 4. **Scopes.** A token needs `opc-ua:write` for the first step and `opc-ua:write_commit` for the second (or `opc-ua:*`).
-5. **A signed chain of decisions.** Every decision is recorded with the SHA-256 of the previous record and, unless `GATEWAY_WRITE_AUDIT_SIGNING=off`, an HMAC-SHA256 signature of that hash with the key in `GATEWAY_WRITE_AUDIT_KEY_FILE` (at least 32 characters; the start fails without it, so an unsigned chain is a choice made on purpose). `GET /command/write-audit` (same authentication as `POST /command`) lists the last 1000 records and answers `chainIntact`, `signed` and `head` (`seq`, `hash`, `sig` of the newest record). A record edited or removed in the middle breaks the chain; without the key nobody can rebuild it with valid signatures; a verifier that keeps an earlier `head` notices a cut tail when a later answer no longer holds that record. `GATEWAY_WRITE_AUDIT_FILE` keeps the records on disk (one JSON line each, owner-only permissions): the start reads the file back and refuses to run from one that does not verify, and if a record cannot be written no write is accepted until the gateway is restarted.
+5. **A signed chain of decisions.** Every decision is recorded with the SHA-256 of the previous record and, unless `GATEWAY_WRITE_AUDIT_SIGNING=off`, an HMAC-SHA256 signature of that hash with the key in `GATEWAY_WRITE_AUDIT_KEY_FILE` (at least 32 characters; the start fails without it, so an unsigned chain is a choice made on purpose). `GET /command/write-audit` (same authentication as `POST /command`) lists the last 1000 records and answers `chainIntact`, `signed` and `head` (`seq`, `hash`, `sig` of the newest record). A record edited or removed in the middle breaks the chain; without the key nobody can rebuild it with valid signatures; a verifier that keeps an earlier `head` notices a cut tail when a later answer no longer holds that record. `GATEWAY_WRITE_AUDIT_FILE` keeps the records on disk (one JSON line each, owner-only permissions): the start reads the file back and refuses to run from one that does not verify (only a last record cut short by a power cut is moved to `<file>.torn-<time>` and noted in the chain), and if a record cannot be written no write is accepted until the gateway is restarted.
 
 ### Contract for a real write executor
 
@@ -224,7 +226,9 @@ The adapter for the URTC tool heads is meant to be a connector of this gateway (
 
 Modbus and S7 follow the same gate once their executors exist: a rule names the register or the data block address as the `target`, with the same type and range.
 
-No executor that writes to a real PLC exists: with the default executor a committed write ends as `probe_only` (`501`) and nothing was written. `GATEWAY_WRITE_SIMULATED=1` sends the writes to an in-memory controller to try the whole path without a PLC.
+A committed write is waited for as long as the device needs (65 s at most; `timeoutMs` does not shorten it). When it was sent and nobody knows whether it was applied, the answer is `502` `write_in_doubt`: read the value before repeating it; a result that arrives later is added to the chain.
+
+No executor that writes OPC-UA, MQTT or S7 exists: with the default executor a committed write ends as `probe_only` (`501`) and nothing was written. `GATEWAY_WRITE_SIMULATED=1` sends the writes to an in-memory controller to try the whole path without a PLC.
 
 ---
 

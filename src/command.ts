@@ -75,6 +75,8 @@ export type CommandOutcome =
   | { status: "accepted"; latencyMs: number; /** What the executor returned (the value of a read, or the value read back after a write). */ result?: unknown }
   // The write was sent, but the value read back from the device is not the one written (or could not be read): the order is NOT done, and the caller must not believe it was.
   | { status: "write_unverified"; reason: string; readBack?: unknown; latencyMs: number }
+  // The write left the gateway and nobody knows whether the device applied it: it must not be repeated blindly.
+  | { status: "write_in_doubt"; reason: string; readBack?: unknown; latencyMs: number }
   // The target answered a reachability probe, but this gateway has no executor that performs the operation: nothing was executed, and the caller must not believe it was.
   | { status: "probe_only"; latencyMs: number; reason: string }
   | { status: "rejected_unauthorized"; reason: string }
@@ -95,6 +97,8 @@ export type CommandExecutor = (req: CommandRequest) => Promise<{
   data?: unknown;
   /** For a write: false when the value read back is not the one written. */
   verified?: boolean;
+  /** For a write: true when it was sent and it is not known whether it was applied. */
+  inDoubt?: boolean;
 }>;
 
 // The topics an MQTT "publish" may target when nothing else is configured: a namespace of the gateway's own. The bridges' own command topics (hydra/bridges/...) are never
@@ -146,6 +150,8 @@ export interface DispatcherOptions {
   mqttPublishTopics?: readonly string[];
   /** The gate for OPC-UA writes. Without one, or while it is not enabled, "write" is not an operation of the gateway. */
   writeGate?: WriteGate;
+  /** How long a released write is waited for (default 65 s: a write and its read-back at the longest device timeout). The caller cannot shorten it. */
+  writeTimeoutMs?: number;
 }
 
 const TIMEOUT_MARKER = "timeout" as const;
@@ -186,6 +192,7 @@ export class CommandDispatcher {
   private readonly mqttPublishTopics: readonly string[];
   private readonly writeGate: WriteGate | undefined;
   private inFlight = 0;
+  private readonly writeTimeoutMs: number;
 
   constructor(options: DispatcherOptions = {}) {
     this.allowlist = options.allowlist ?? DEFAULT_ALLOWLIST;
@@ -193,6 +200,7 @@ export class CommandDispatcher {
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 2000;
     this.mqttPublishTopics = options.mqttPublishTopics ?? DEFAULT_MQTT_PUBLISH_TOPICS;
     this.writeGate = options.writeGate;
+    this.writeTimeoutMs = options.writeTimeoutMs ?? 65_000;
     this.executor =
       options.executor ??
       (async () => ({ ok: false, detail: "no executor configured for this dispatcher" }));
@@ -237,15 +245,18 @@ export class CommandDispatcher {
         const decision = await gate.commit(caller, req.confirmId, req.protocol);
         if (!decision.ok) return { status: "rejected_write", reason: decision.reason };
         // the released write goes through the same capacity and timeout rules as any other command
-        const outcome = await this.run({ protocol: req.protocol, operation: "write", target: decision.target, value: decision.value, timeoutMs: req.timeoutMs, caller, roles: req.roles });
-        gate.recordExecution(caller, decision.target, outcome.status);
+        // The wait comes from the device budget, not from the caller: a short one would report "timed out" for a write the PLC then applies.
+        const target = decision.target;
+        const outcome = await this.run({ protocol: req.protocol, operation: "write", target, value: decision.value, timeoutMs: this.writeTimeoutMs, caller, roles: req.roles }, (late) => gate.recordExecution(caller, target, `late result: ${late}`));
+        if (outcome.status === "rejected_backpressure" || outcome.status === "rejected_unauthorized") gate.recordNotSent(caller, target, outcome.status);
+        else gate.recordExecution(caller, target, outcome.status);
         return outcome;
       }
     }
     return this.run(req);
   }
 
-  private async run(req: CommandRequest): Promise<CommandOutcome> {
+  private async run(req: CommandRequest, lateWrite?: (status: string) => void): Promise<CommandOutcome> {
     if (!this.isAuthorized(req.protocol, req.operation)) {
       return {
         status: "rejected_unauthorized",
@@ -290,14 +301,20 @@ export class CommandDispatcher {
       if (result === TIMEOUT_MARKER) {
         releaseAfterExecutorSettles = true;
         void execution.then(
-          () => {
+          (late) => {
             this.inFlight--;
+            lateWrite?.(late.inDoubt ? "write_in_doubt" : !late.ok ? "downstream_unreachable" : late.verified === false ? "write_unverified" : "accepted");
           },
           () => {
             this.inFlight--;
+            lateWrite?.("executor_error");
           },
         );
+        if (req.operation === "write") return { status: "write_in_doubt", reason: `no answer after ${timeoutMs}ms: the write may still be applied; read the value before repeating it`, latencyMs: Date.now() - startedAt };
         return { status: "timeout", reason: `command timed out after ${timeoutMs}ms` };
+      }
+      if (result.inDoubt) {
+        return { status: "write_in_doubt", reason: result.detail ?? "the write was sent and not confirmed", ...(result.data !== undefined ? { readBack: result.data } : {}), latencyMs: Date.now() - startedAt };
       }
       if (!result.ok) {
         return {

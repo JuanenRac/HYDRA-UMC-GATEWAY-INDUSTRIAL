@@ -342,6 +342,16 @@ export class WriteGate {
     this.record("write_executed", caller, target, detail);
   }
 
+  /** A released write that never left the gateway. */
+  recordNotSent(caller: string | null, target: string, detail: string): void {
+    this.record("write_not_sent", caller, target, detail);
+  }
+
+  /** Something about the audit chain itself (a torn record set aside at the start). */
+  note(event: string, detail: string): void {
+    this.record(event, null, "", detail);
+  }
+
   get pendingCount(): number {
     this.sweep();
     return this.pending.size;

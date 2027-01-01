@@ -37,9 +37,37 @@ export function loadAuditFile(file: string, key?: string): ChainRecord[] {
   return tail;
 }
 
+/**
+ * A power cut can leave the last record half written. Only that case is repaired: the piece without its newline is moved to another file, so the
+ * start goes on. Any other damage still stops it (loadAuditFile). Returns the file that holds the piece, if one was moved.
+ */
+export function repairTornAuditTail(file: string): string | undefined {
+  if (!fs.existsSync(file)) return undefined;
+  const text = fs.readFileSync(file, "utf8");
+  if (text === "" || text.endsWith("\n")) return undefined;
+  const cut = text.lastIndexOf("\n") + 1;
+  const tail = text.slice(cut);
+  try {
+    JSON.parse(tail);
+    fs.appendFileSync(file, "\n"); // a whole record that only lost its newline
+    return undefined;
+  } catch {
+    const aside = `${file}.torn-${Date.now()}`;
+    fs.writeFileSync(aside, tail, { encoding: "utf8", mode: 0o600 });
+    fs.truncateSync(file, Buffer.byteLength(text.slice(0, cut), "utf8"));
+    return aside;
+  }
+}
+
 /** A sink that appends each record to `file` (created with owner-only permissions). */
 export function fileAuditSink(file: string): (record: ChainRecord) => void {
   return (record) => {
-    fs.appendFileSync(file, `${JSON.stringify(record)}\n`, { encoding: "utf8", mode: 0o600 });
+    const fd = fs.openSync(file, "a", 0o600);
+    try {
+      fs.writeSync(fd, `${JSON.stringify(record)}\n`);
+      fs.fsyncSync(fd); // on the disk before the gate goes on
+    } finally {
+      fs.closeSync(fd);
+    }
   };
 }

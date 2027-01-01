@@ -129,6 +129,17 @@ def main() -> int:
     if re.search(r"^RUN .*npm run build\b", dockerfile, re.M):
         problems.append("Dockerfile: `npm run build` bumps the version; the image must run `npm run bundle`")
 
+    # every setting the program reads is in the template, and the gateway can be given any of them
+    read = set()
+    for source in (ROOT / "src").glob("*.ts"):
+        read |= set(re.findall(r"env\.(GATEWAY_[A-Z0-9_]+)", source.read_text(encoding="utf-8")))
+    template = (ROOT / ".env.example").read_text(encoding="utf-8")
+    for var in sorted(read):
+        if not re.search(rf"^#?{var}=", template, re.M):
+            problems.append(f".env.example: {var} is read by src and not in the template")
+    if "env_file:" not in gateway:
+        problems.append("gateway-industrial: no env_file, so the optional GATEWAY_* settings cannot reach the container")
+
     for note in notes:
         print(f"COMPOSE_NOTE {note}")
     if problems:
