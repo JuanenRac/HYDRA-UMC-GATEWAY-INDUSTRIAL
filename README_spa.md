@@ -169,6 +169,8 @@ Requiere Node.js 20 o superior con npm.
 npm install
 npm test
 npm run build
+# the gateway does not start without a secret (PowerShell: $env:GATEWAY_JWT_SECRET="<32+ random characters>")
+export GATEWAY_JWT_SECRET="$(openssl rand -hex 32)"
 npm start
 ```
 
@@ -204,7 +206,7 @@ Luego arráncalo con:
 npm start
 ```
 
-El servidor escucha en `0.0.0.0:8000` - `GET /health` es una comprobación
+El servidor escucha en `127.0.0.1:8000` - `GET /health` es una comprobación
 de vida rápida sin sondeo a los hijos (a donde apunta el propio
 `service.health_path` de `hydra-umc.project.json`), mientras que
 `GET /status` es el diagnóstico profundo real que reporta la versión
@@ -215,15 +217,18 @@ Ejemplo real - un comando permitido contra un hijo que no está corriendo,
 una operación no autorizada y una petición malformada:
 
 ```bash
-curl -X POST http://localhost:8000/command -H "Content-Type: application/json" \
+# POST /command needs a token signed with GATEWAY_JWT_SECRET; this one lasts one hour
+TOKEN=$(node -e 'const c=require("crypto"),b=o=>Buffer.from(JSON.stringify(o)).toString("base64url"),h=b({alg:"HS256",typ:"JWT"})+"."+b({sub:"demo",scope:"opc-ua:read opc-ua:write",exp:Math.floor(Date.now()/1000)+3600});console.log(h+"."+c.createHmac("sha256",process.env.GATEWAY_JWT_SECRET).update(h).digest("base64url"))')
+
+curl -X POST http://localhost:8000/command -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"protocol":"OPC-UA","operation":"read","target":"ns=2;s=Line1.Status"}'
 # 502 {"status":"downstream_unreachable","reason":"TCP connect to opcua-server:4840 timed out after 2000ms"}
 
-curl -X POST http://localhost:8000/command -H "Content-Type: application/json" \
+curl -X POST http://localhost:8000/command -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"protocol":"OPC-UA","operation":"write","target":"ns=2;s=Line1.SetPoint"}'
 # 403 {"status":"rejected_unauthorized","reason":"operation \"write\" is not allowlisted for OPC-UA"}
 
-curl -X POST http://localhost:8000/command -H "Content-Type: application/json" -d '{"protocol":"OPC-UA"}'
+curl -X POST http://localhost:8000/command -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"protocol":"OPC-UA"}'
 # 400 {"error":"protocol, operation and target are required strings"}
 ```
 

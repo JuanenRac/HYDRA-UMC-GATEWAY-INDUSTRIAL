@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A confirmed write is waited for according to the device, not to the `timeoutMs` of the caller; one whose result is unknown answers `write_in_doubt` (not "timeout" or "unreachable"), and a late result is added to the audit chain.
+- A last audit record cut short by a power cut no longer stops the start: it is moved aside and noted. Each record is forced to disk.
+- `GET /status` uses the Modbus map read at the start, so editing the file no longer breaks it.
+- The cell state accepts the verdict of HYDRA-UMC-SAFETY-ZONES `GET /state` and refuses a health answer.
+- The Docker setup passes every optional setting (`gateway.env`, `./config`), and the environment template is complete.
+- Quick start and API guide: the secret, the token, the listen address and Modbus.
+
 ### Changed
 
 - The README files in the eight languages state the current number of automated tests, 313.

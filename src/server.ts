@@ -58,10 +58,10 @@ import { requireServerIdentity, resolveIdentityKey } from "./serverIdentity.js";
 import { CommandRateLimiter, requireCommandRateLimit, resolveRateLimitConfig, describeRateLimitMode } from "./rateLimit.js";
 import { FileCommandAuditLogger, recordCommandAttempt, resolveAuditLogPath, type CommandAuditLogger } from "./audit.js";
 import { resolveServicePort } from "./portConfig.js";
-import { WriteGate, chainHead, createSimulatedController, parseWriteRules, writesEnabled, type CellStateProvider, type WriteRule } from "./writeGate.js";
+import { WriteGate, chainHead, createSimulatedController, parseWriteRules, writesEnabled, type CellStateProvider, type CellStateReading, type WriteRule } from "./writeGate.js";
 import { createModbusExecutor, modbusMapFile, modbusWriteRules, parseModbusMap, probeModbusDevice, type ModbusMap } from "./modbus.js";
 import { CommandJournal, journalFromEnv } from "./journal.js";
-import { fileAuditSink, loadAuditFile, readAuditKey } from "./writeAuditStore.js";
+import { fileAuditSink, loadAuditFile, readAuditKey, repairTornAuditTail } from "./writeAuditStore.js";
 
 // 8000 is free of the three protocol-specific defaults this Gateway
 // fronts (4840 OPC-UA, 1883 MQTT, 5000 MTConnect - see each child's own
@@ -94,7 +94,8 @@ function probeModeOrDefault(): ProbeMode {
   }
 }
 
-function buildChildren(): ChildSpec[] {
+/** The devices are those of the map read at the start (the one the orders use), never of the file as it is now. */
+function buildChildren(modbus: ModbusMap | undefined): ChildSpec[] {
   const mode = probeModeOrDefault();
   const opcuaHost = process.env.OPCUA_HOST || "opcua-server";
   const opcuaPort = Number(process.env.OPCUA_PORT) || 4840;
@@ -103,7 +104,6 @@ function buildChildren(): ChildSpec[] {
   const mtconnectUrl = process.env.MTCONNECT_URL || "http://mtconnect-adapter:5000/probe";
 
   const modbusChildren: ChildSpec[] = [];
-  const modbus = loadModbusMap();
   if (modbus) {
     for (const device of modbus.devices.values()) {
       modbusChildren.push({ name: `modbus:${device.id}`, protocol: "Modbus", endpoint: `modbus-tcp://${device.host}:${device.port}`, check: () => probeModbusDevice(device) });
@@ -216,13 +216,14 @@ export function buildApp(options: BuildAppOptions = {}) {
   // One dispatcher per app instance (not per request) - backpressure
   // only means anything if concurrent requests share the same in-flight
   // counter.
-  const modbusMap = options.commandDispatcher ? undefined : loadModbusMap();
+  const startupMap = loadModbusMap();
+  const modbusMap = options.commandDispatcher ? undefined : startupMap;
   const writeGate = options.commandDispatcher ? undefined : buildWriteGate(process.env, modbusMap ? modbusWriteRules(modbusMap) : []);
   const journal: CommandJournal | undefined = options.journal ?? (options.commandDispatcher ? undefined : journalFromEnv(process.env, (file) => fs.readFileSync(file, "utf8")));
   const dispatcher =
     options.commandDispatcher ??
     new CommandDispatcher({
-      executor: buildRoutedExecutor(writeGate && simulatedWritesEnabled() ? createSimulatedController().executor : buildCommandExecutor(buildChildren()), modbusMap),
+      executor: buildRoutedExecutor(writeGate && simulatedWritesEnabled() ? createSimulatedController().executor : buildCommandExecutor(buildChildren(startupMap)), modbusMap),
       mqttPublishTopics: resolveMqttPublishTopics(),
       writeGate,
       ...(modbusMap ? { allowlist: { ...DEFAULT_ALLOWLIST, Modbus: new Set(["read"]) } } : {}),
@@ -240,7 +241,7 @@ export function buildApp(options: BuildAppOptions = {}) {
   let statusCache: { at: number; pending: Promise<StatusBody> } | null = null;
 
   async function probeChildren(): Promise<StatusBody> {
-    const children = buildChildren();
+    const children = buildChildren(startupMap);
     const results = await Promise.all(
       children.map(async (child) => {
         const probe = await child.check();
@@ -379,6 +380,7 @@ export function buildApp(options: BuildAppOptions = {}) {
     accepted: 200,
     write_prepared: 202,
     write_unverified: 502,
+    write_in_doubt: 502,
     rejected_write: 403,
     probe_only: 501,
     rejected_unauthorized: 403,
@@ -589,6 +591,18 @@ function readCellStateToken(env: NodeJS.ProcessEnv, stateUrl: string): string | 
 }
 
 /**
+ * The cell state in the answer of GATEWAY_CELL_STATE_URL: a SafetyState, or the verdict of HYDRA-UMC-SAFETY-ZONES GET /state, which holds it in
+ * `sdkSafetyState`. A health answer (`service`, `checks`) speaks of a process, not of the cell: it is not a state, whatever it says.
+ */
+export function cellStateFromBody(body: unknown): CellStateReading | null {
+  if (typeof body !== "object" || body === null || "service" in body || "checks" in body) return null;
+  const nested = (body as { sdkSafetyState?: unknown }).sdkSafetyState;
+  const { state, timestamp_utc } = (typeof nested === "object" && nested !== null ? nested : body) as { state?: unknown; timestamp_utc?: unknown };
+  const at = typeof timestamp_utc === "string" ? Date.parse(timestamp_utc) : NaN;
+  return typeof state === "string" && Number.isFinite(at) ? { state, atMs: at } : null;
+}
+
+/**
  * The write gate from the environment. Writes are off unless GATEWAY_WRITES=1. When on, the node rules (GATEWAY_WRITE_RULES_FILE, a JSON list) and a
  * source of the cell state (GATEWAY_CELL_STATE_URL: a GET that answers {"state": "READY", "timestamp_utc": "..."}) are required, and the start fails without them:
  * a gateway that says it writes but would refuse everything, or write blind, is a misconfiguration to stop, not to run.
@@ -613,6 +627,7 @@ function buildWriteGate(env: NodeJS.ProcessEnv = process.env, extraRules: readon
   if (signing === "on" && !keyFile) throw new Error("GATEWAY_WRITES=1 needs GATEWAY_WRITE_AUDIT_KEY_FILE (the key that signs the audit chain), or GATEWAY_WRITE_AUDIT_SIGNING=off to keep an unsigned chain on purpose");
   const auditKey = signing === "on" && keyFile ? readAuditKey(keyFile) : undefined;
   const auditFile = env.GATEWAY_WRITE_AUDIT_FILE?.trim();
+  const torn = auditFile ? repairTornAuditTail(auditFile) : undefined;
   const resume = auditFile ? loadAuditFile(auditFile, auditKey) : [];
   const ttl = Number(env.GATEWAY_WRITE_CONFIRM_TTL_MS);
   const maxAge = Number(env.GATEWAY_CELL_STATE_MAX_AGE_MS);
@@ -621,15 +636,13 @@ function buildWriteGate(env: NodeJS.ProcessEnv = process.env, extraRules: readon
     // With a token no redirection is followed: the credential is only for the URL the operator wrote.
     const response = await fetch(stateUrl, { signal: AbortSignal.timeout(1500), ...(stateToken !== undefined ? { headers: { Authorization: `Bearer ${stateToken}` }, redirect: "error" as const } : {}) });
     if (!response.ok) return null;
-    const body = (await response.json()) as { state?: unknown; timestamp_utc?: unknown };
-    const at = typeof body.timestamp_utc === "string" ? Date.parse(body.timestamp_utc) : NaN;
-    return typeof body.state === "string" && Number.isFinite(at) ? { state: body.state, atMs: at } : null;
+    return cellStateFromBody(await response.json());
   };
   console.warn(`[HYDRA-UMC-GATEWAY-INDUSTRIAL] WRITES ARE ON: ${rules.length} node(s) may be written, two steps, only while the cell is READY`);
   if (auditKey === undefined) console.warn("[HYDRA-UMC-GATEWAY-INDUSTRIAL] GATEWAY_WRITE_AUDIT_SIGNING=off: the audit chain is not signed");
   if (!auditFile) console.warn("[HYDRA-UMC-GATEWAY-INDUSTRIAL] no GATEWAY_WRITE_AUDIT_FILE: the audit chain lives in memory and is lost at a restart");
   if (simulatedWritesEnabled(env)) console.warn("[HYDRA-UMC-GATEWAY-INDUSTRIAL] GATEWAY_WRITE_SIMULATED=1: writes go to an in-memory controller, not to a PLC");
-  return new WriteGate({
+  const gate = new WriteGate({
     enabled: true,
     rules,
     cellState,
@@ -638,6 +651,11 @@ function buildWriteGate(env: NodeJS.ProcessEnv = process.env, extraRules: readon
     ...(Number.isFinite(ttl) && ttl > 0 ? { confirmTtlMs: ttl } : {}),
     ...(Number.isFinite(maxAge) && maxAge > 0 ? { cellStateMaxAgeMs: maxAge } : {}),
   });
+  if (torn) {
+    console.warn(`[HYDRA-UMC-GATEWAY-INDUSTRIAL] the last audit record was cut short (a power cut?): it was moved to ${torn}`);
+    gate.note("audit_torn_record", `a record cut short was moved to ${torn}`);
+  }
+  return gate;
 }
 
 function main() {

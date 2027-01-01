@@ -45,8 +45,15 @@ services:
       - GATEWAY_JWT_SECRET=${GATEWAY_JWT_SECRET:?set GATEWAY_JWT_SECRET in .env (see .env.example)}
       # Set to make the gateway also require this audience in the token (keeps a token minted for another service out).
       - GATEWAY_JWT_AUDIENCE=${GATEWAY_JWT_AUDIENCE:-}
+    # Every other GATEWAY_* setting (identity, Modbus map, writes, metrics, probe mode, journal): put it in gateway.env next to this file (see
+    # .env.example). The file is optional, and a setting that is not in it stays unset.
+    env_file:
+      - path: gateway.env
+        required: false
     volumes:
       - gateway-logs:/app/logs
+      # The files those settings name (Modbus map, write rules, keys): ./config here is /app/config in the container.
+      - ./config:/app/config:ro
     healthcheck:
       test: ["CMD", "node", "dist/healthcheck.cjs"]
       interval: 15s

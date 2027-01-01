@@ -6,7 +6,7 @@ The adapter lets `POST /command` read, and under strict conditions write, the re
 
 A register can move a machine. A write therefore needs all of this, and the gateway refuses at the first thing missing:
 
-1. `GATEWAY_WRITES=1`, which is off by default, and a source of the safety state of the cell (`GATEWAY_CELL_STATE_URL`).
+1. `GATEWAY_WRITES=1`, which is off by default, and a source of the safety state of the cell (`GATEWAY_CELL_STATE_URL`: `GET /state` of HYDRA-UMC-SAFETY-ZONES, never a `/health` route).
 2. A register that the map lists as `writable`, with its own `min` and `max`. Nothing else in the map, and nothing outside it, can be written.
 3. A token whose `role` (or `roles`) holds `admin`, with the scopes `modbus:write` and `modbus:write_commit`.
 4. The two steps of the write gate: `write` checks everything and hands out a confirmation id that expires and can be used once, by the same caller; `write_commit` asks the state of the cell again and only then releases the write.
@@ -17,3 +17,9 @@ Every decision is recorded in the signed hash chain of the gate (`GET /command/w
 ## What has been tried
 
 The tests run the whole path against a simulated Modbus TCP device (`src/modbusSimulator.ts`): the six function codes, scaling, word order, exceptions, a device that ignores writes, a cell that is not READY, a caller that is not an administrator. Nothing has been tried against a real PLC.
+
+## This is not a safety function
+
+Writes are only made while the cell is `READY`, with no exception. With the cell in `FAULT` or stopped, the gateway cannot switch an output off either: a coil that is on stays on. Stopping the equipment is the job of the emergency stop and the safety PLC, not of this gateway.
+
+A write that was sent and not confirmed answers `write_in_doubt`: read the register before writing again.

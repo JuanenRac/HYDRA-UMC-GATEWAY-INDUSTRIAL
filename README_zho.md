@@ -173,6 +173,8 @@ Modbus TCP 适配器在 `GATEWAY_MODBUS_MAP_FILE` 指向设备与寄存器的声
 npm install
 npm test
 npm run build
+# the gateway does not start without a secret (PowerShell: $env:GATEWAY_JWT_SECRET="<32+ random characters>")
+export GATEWAY_JWT_SECRET="$(openssl rand -hex 32)"
 npm start
 ```
 
@@ -208,7 +210,7 @@ npm install
 npm start
 ```
 
-服务器监听 `0.0.0.0:8000`——`GET /health` 是不对子服务探测的快速存活检查
+服务器监听 `127.0.0.1:8000`——`GET /health` 是不对子服务探测的快速存活检查
 （`hydra-umc.project.json` 自身的 `service.health_path` 指向的正是这里），
 而 `GET /status` 是真正的深度诊断，会报告本网关自身的版本，以及它所对接的
 每个子桥接服务的名称/协议/端点/可达性。
@@ -217,15 +219,18 @@ npm start
 授权的操作，以及一个格式错误的请求：
 
 ```bash
-curl -X POST http://localhost:8000/command -H "Content-Type: application/json" \
+# POST /command needs a token signed with GATEWAY_JWT_SECRET; this one lasts one hour
+TOKEN=$(node -e 'const c=require("crypto"),b=o=>Buffer.from(JSON.stringify(o)).toString("base64url"),h=b({alg:"HS256",typ:"JWT"})+"."+b({sub:"demo",scope:"opc-ua:read opc-ua:write",exp:Math.floor(Date.now()/1000)+3600});console.log(h+"."+c.createHmac("sha256",process.env.GATEWAY_JWT_SECRET).update(h).digest("base64url"))')
+
+curl -X POST http://localhost:8000/command -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"protocol":"OPC-UA","operation":"read","target":"ns=2;s=Line1.Status"}'
 # 502 {"status":"downstream_unreachable","reason":"TCP connect to opcua-server:4840 timed out after 2000ms"}
 
-curl -X POST http://localhost:8000/command -H "Content-Type: application/json" \
+curl -X POST http://localhost:8000/command -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"protocol":"OPC-UA","operation":"write","target":"ns=2;s=Line1.SetPoint"}'
 # 403 {"status":"rejected_unauthorized","reason":"operation \"write\" is not allowlisted for OPC-UA"}
 
-curl -X POST http://localhost:8000/command -H "Content-Type: application/json" -d '{"protocol":"OPC-UA"}'
+curl -X POST http://localhost:8000/command -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"protocol":"OPC-UA"}'
 # 400 {"error":"protocol, operation and target are required strings"}
 ```
 
