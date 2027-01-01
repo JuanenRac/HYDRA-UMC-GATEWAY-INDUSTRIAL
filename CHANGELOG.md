@@ -12,10 +12,15 @@ All notable changes to this project are documented here.
 - The cell state accepts the verdict of HYDRA-UMC-SAFETY-ZONES `GET /state` and refuses a health answer.
 - The Docker setup passes every optional setting (`gateway.env`, `./config`), and the environment template is complete.
 - Quick start and API guide: the secret, the token, the listen address and Modbus.
+- A Modbus write whose rounded value leaves the range of the register is refused, and a `tolerance` larger than a step stops the start.
+- A commit whose own audit record cannot be written is not sent.
+- The command journal keeps the value that was written, not 1.
+- An MQTT publish can no longer reach `hydra/` outside `hydra/gateway/`, nor `uagv/`.
+- The OPC UA target example uses `ns=2`.
 
 ### Changed
 
-- The README files in the eight languages state the current number of automated tests, 313.
+- The README files in the eight languages state the current number of automated tests, 323.
 
 ### Added
 

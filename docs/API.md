@@ -174,7 +174,9 @@ performs the operation.
 
 An MQTT `publish` may only target a concrete topic (no wildcards) inside the topics
 this gateway is allowed to publish to: `hydra/gateway/#` by default, or the filters
-of `GATEWAY_MQTT_PUBLISH_TOPICS`. The bridges' command topics (`hydra/bridges/...`)
+of `GATEWAY_MQTT_PUBLISH_TOPICS`. Of the ecosystem's `hydra/` namespace only
+`hydra/gateway/` can ever be published to, and the VDA 5050 prefixes (`vda5050/`,
+`uagv/`) never. The bridges' command topics (`hydra/bridges/...`)
 and `$SYS` are never reachable through the gateway, whatever is configured: a free
 publish there would be an unauthenticated order to a machine. A refused topic is
 `403` (`rejected_unauthorized`).

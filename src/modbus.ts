@@ -138,6 +138,8 @@ export function parseModbusMap(text: string): ModbusMap {
       let tolerance: number | undefined;
       if (reg.tolerance !== undefined) {
         if (typeof reg.tolerance !== "number" || !Number.isFinite(reg.tolerance) || reg.tolerance < 0) fail(at, "tolerance must be a number of at least 0");
+        // a larger one would accept a read back that is another step of the register
+        if (reg.tolerance > Math.abs(scale)) fail(at, "tolerance must not be larger than one step of the scale");
         tolerance = reg.tolerance;
       }
       registers.set(reg.name, { name: reg.name, table, address: reg.address, type, scale, offset, wordOrder, writable, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(tolerance !== undefined ? { tolerance } : {}) });
@@ -383,6 +385,11 @@ export function createModbusExecutor(map: ModbusMap): (req: CommandRequest) => P
         const value = req.value;
         if (reg.type === "bool" ? typeof value !== "boolean" : typeof value !== "number" || !Number.isFinite(value)) return { ok: false, detail: "the value does not have the type of the register" };
         if (typeof value === "number" && (value < (reg.min as number) || value > (reg.max as number))) return { ok: false, detail: `the value ${value} is outside the range ${reg.min}..${reg.max} of the register` };
+        // what is written is a whole step of the register: the range has to hold for it too, not only for what was asked
+        if (typeof value === "number" && reg.type !== "float32") {
+          const written = Math.round((value - reg.offset) / reg.scale) * reg.scale + reg.offset;
+          if (written < (reg.min as number) - 1e-9 || written > (reg.max as number) + 1e-9) return { ok: false, detail: `the value ${value} would be written as ${written}, outside the range ${reg.min}..${reg.max} of the register` };
+        }
         try {
           await writeRegister(device, reg, value as number | boolean);
         } catch (error) {
