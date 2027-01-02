@@ -10,7 +10,8 @@
 //     inputs, 16 and 32 bit integers, 32 bit floats and booleans, scaled to engineering units.
 //   - Writing is a different thing and is held to more: it exists only while the write gate is on (GATEWAY_WRITES=1, off by default), only for
 //     a register the map lists as writable with its own minimum and maximum (a writable register without a range is a map the gateway refuses
-//     to start with), only through the two steps of the gate (prepare, then confirm) with the safety state of the cell READY, only for a caller
+//     to start with), only through the two steps of the gate (prepare, then confirm) with the safety state of the cell READY (but for the
+//     `safeValue` a register declares, which may be written in any state), only for a caller
 //     with the admin role, and every written value is READ BACK from the device and compared before the order counts as done. A value that
 //     does not come back is reported as `write_unverified`, never as accepted. Every decision lands in the signed audit chain of the gate.
 //   - Only the registers of the map can be touched: a target that is not in the map is refused before any connection is opened.
@@ -40,6 +41,8 @@ export interface ModbusRegister {
   /** For a writable register: the range of engineering values that may be written. */
   min?: number;
   max?: number;
+  /** For a writable register: the one value that may be written whatever the state of the cell. Not a safety function. */
+  safeValue?: number | boolean;
   /** How far the value read back may be from the one written (default: half a step of the scale). */
   tolerance?: number;
 }
@@ -135,6 +138,19 @@ export function parseModbusMap(text: string): ModbusMap {
       } else if (reg.min !== undefined || reg.max !== undefined) {
         fail(at, "min and max are only for a writable register that is not a bit");
       }
+      let safeValue: number | boolean | undefined;
+      if (reg.safeValue !== undefined) {
+        if (!writable) fail(at, "safeValue is only for a writable register");
+        if (bitTable) {
+          if (typeof reg.safeValue !== "boolean") fail(at, "safeValue of a coil must be true or false");
+        } else {
+          if (typeof reg.safeValue !== "number" || !Number.isFinite(reg.safeValue)) fail(at, "safeValue must be a finite number");
+          // what reaches the register is a whole step of it: both the value and that step have to be inside the range
+          const step = type === "float32" ? reg.safeValue : Math.round((reg.safeValue - offset) / scale) * scale + offset;
+          if (reg.safeValue < (min as number) || reg.safeValue > (max as number) || step < (min as number) - 1e-9 || step > (max as number) + 1e-9) fail(at, "safeValue must be inside min and max");
+        }
+        safeValue = reg.safeValue;
+      }
       let tolerance: number | undefined;
       if (reg.tolerance !== undefined) {
         if (typeof reg.tolerance !== "number" || !Number.isFinite(reg.tolerance) || reg.tolerance < 0) fail(at, "tolerance must be a number of at least 0");
@@ -142,7 +158,7 @@ export function parseModbusMap(text: string): ModbusMap {
         if (reg.tolerance > Math.abs(scale)) fail(at, "tolerance must not be larger than one step of the scale");
         tolerance = reg.tolerance;
       }
-      registers.set(reg.name, { name: reg.name, table, address: reg.address, type, scale, offset, wordOrder, writable, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(tolerance !== undefined ? { tolerance } : {}) });
+      registers.set(reg.name, { name: reg.name, table, address: reg.address, type, scale, offset, wordOrder, writable, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(tolerance !== undefined ? { tolerance } : {}), ...(safeValue !== undefined ? { safeValue } : {}) });
     }
     devices.set(device.id, { id: device.id, host: device.host, port, unitId, timeoutMs, registers });
   }
@@ -155,7 +171,8 @@ export function modbusWriteRules(map: ModbusMap): WriteRule[] {
   for (const device of map.devices.values()) {
     for (const reg of device.registers.values()) {
       if (!reg.writable) continue;
-      rules.push(reg.type === "bool" ? { target: modbusTarget(device.id, reg.name), type: "boolean" } : { target: modbusTarget(device.id, reg.name), type: "number", min: reg.min, max: reg.max });
+      const rule: WriteRule = reg.type === "bool" ? { target: modbusTarget(device.id, reg.name), type: "boolean" } : { target: modbusTarget(device.id, reg.name), type: "number", min: reg.min, max: reg.max };
+      rules.push(reg.safeValue !== undefined ? { ...rule, safeValue: reg.safeValue } : rule);
     }
   }
   return rules;

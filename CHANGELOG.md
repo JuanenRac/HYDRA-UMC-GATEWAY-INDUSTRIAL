@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A safe value can be written in any cell state:** a writable Modbus register may declare `"safeValue"` in the map (for example `false` for an output). Writing exactly that value goes through even when the cell is not `READY` or cannot be read; the role, the two steps, the read back and the audit stay. A register without it behaves as before. It is not a safety function. Tested against the simulated device, never a real PLC.
 ### Fixed
 
 - A confirmed write is waited for according to the device, not to the `timeoutMs` of the caller; one whose result is unknown answers `write_in_doubt` (not "timeout" or "unreachable"), and a late result is added to the audit chain.

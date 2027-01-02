@@ -10,7 +10,8 @@
 //   3. Two steps: "write" only PREPARES (the gate checks everything and answers a confirmation id that expires and can be used once, by the
 //      same caller, for the same node and value); "write_commit" with that id is what executes.
 //   4. The state of the cell: both steps ask for the safety state of the cell (the SafetyState of the SDK). Only a fresh READY lets a write
-//      through; INHIBITED, FAULT, SAFE_STOP, a state that is too old, or no way to know it refuse (fail closed).
+//      through; INHIBITED, FAULT, SAFE_STOP, a state that is too old, or no way to know it refuse (fail closed). The one exception is the
+//      `safeValue` of a rule: writing exactly that value does not ask for the state of the cell. It is not a safety function.
 //   5. Every decision is recorded in a chain: each record carries the SHA-256 of the one before it, so a record that is removed or edited
 //      afterwards breaks the chain (verifyChain). With an audit key every record is also signed (HMAC-SHA256 over its hash), so the chain
 //      cannot be rebuilt by someone who does not hold the key; the head of the chain (seq, hash, signature) can be kept elsewhere, and a
@@ -41,6 +42,8 @@ export interface WriteRule {
   max?: number;
   /** For a string or a number that may only take some values. */
   values?: WriteValue[];
+  /** The one value that may be written whatever the state of the cell (a Modbus register declares it in the map). Every other check stays. */
+  safeValue?: WriteValue;
 }
 
 export interface WriteGateOptions {
@@ -310,14 +313,15 @@ export class WriteGate {
     if (!rule) return this.refuse("write_refused", caller, target, "no write rule names this node");
     const problem = valueProblem(rule, value);
     if (problem) return this.refuse("write_refused", caller, target, problem);
-    const cell = await this.cellProblem();
+    const safe = rule.safeValue !== undefined && value === rule.safeValue;
+    const cell = safe ? null : await this.cellProblem();
     if (cell) return this.refuse("write_refused", caller, target, cell);
     this.sweep();
     if (this.pending.size >= this.maxPending) return this.refuse("write_refused", caller, target, "too many writes wait for their confirmation");
     const confirmId = randomBytes(16).toString("hex");
     const expiresAtMs = this.now() + this.confirmTtlMs;
     this.pending.set(confirmId, { caller, target, value: value as WriteValue, expiresAtMs, ...(protocol !== undefined ? { protocol } : {}) });
-    this.record("write_prepared", caller, target, `value ${JSON.stringify(value)}, confirmation valid until ${new Date(expiresAtMs).toISOString()}${protocol !== undefined ? `, protocol ${protocol}` : ""}`);
+    this.record("write_prepared", caller, target, `value ${JSON.stringify(value)}, confirmation valid until ${new Date(expiresAtMs).toISOString()}${protocol !== undefined ? `, protocol ${protocol}` : ""}${safe ? ", safe value: the cell state was not asked" : ""}`);
     return { ok: true, confirmId, expiresAtMs };
   }
 
@@ -331,9 +335,10 @@ export class WriteGate {
     if (entry.expiresAtMs <= this.now()) return this.refuse("commit_refused", caller, entry.target, "the confirmation id expired");
     if (entry.caller !== caller) return this.refuse("commit_refused", caller, entry.target, "the confirmation id was handed to another caller");
     if (entry.protocol !== undefined && protocol !== undefined && entry.protocol !== protocol) return this.refuse("commit_refused", caller, entry.target, `the write was prepared for ${entry.protocol}, not for ${protocol}`);
-    const cell = await this.cellProblem();
+    const safe = this.rules.get(entry.target)?.safeValue === entry.value;
+    const cell = safe ? null : await this.cellProblem();
     if (cell) return this.refuse("commit_refused", caller, entry.target, cell);
-    this.record("write_committed", caller, entry.target, `value ${JSON.stringify(entry.value)} released to the executor`);
+    this.record("write_committed", caller, entry.target, `value ${JSON.stringify(entry.value)} released to the executor${safe ? " (safe value: the cell state was not asked)" : ""}`);
     // the record of this very decision may be the one that did not reach the disk: then the write does not leave either
     if (this.auditSinkFailures > 0) return this.refuse("commit_refused", caller, entry.target, "the audit trail could not be written to disk: the write was not sent");
     return { ok: true, target: entry.target, value: entry.value };
