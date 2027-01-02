@@ -4,7 +4,7 @@ The adapter lets `POST /command` read, and under strict conditions write, the re
 
 ## Why writing is held to more
 
-A register can move a machine. A write therefore needs all of this, and the gateway refuses at the first thing missing:
+A register can move a machine. A write therefore needs all of this (a declared safe value skips only the state of the cell, see below), and the gateway refuses at the first thing missing:
 
 1. `GATEWAY_WRITES=1`, which is off by default, and a source of the safety state of the cell (`GATEWAY_CELL_STATE_URL`: `GET /state` of HYDRA-UMC-SAFETY-ZONES, never a `/health` route).
 2. A register that the map lists as `writable`, with its own `min` and `max`. Nothing else in the map, and nothing outside it, can be written. The range has to hold for the value once rounded to a step of the scale, and a `tolerance` cannot be larger than one step.
@@ -20,6 +20,6 @@ The tests run the whole path against a simulated Modbus TCP device (`src/modbusS
 
 ## This is not a safety function
 
-Writes are only made while the cell is `READY`, with no exception. With the cell in `FAULT` or stopped, the gateway cannot switch an output off either: a coil that is on stays on. Stopping the equipment is the job of the emergency stop and the safety PLC, not of this gateway.
+Writes are only made while the cell is `READY`, with one exception: a writable register may declare a `safeValue` in the map (`true`/`false` for a coil, a number inside `min` and `max` for a register), and writing exactly that value is accepted whatever the state of the cell, also when it cannot be read. Everything else still applies (writes on, the `admin` role, the two steps, the read back, the audit record, which says the cell state was not asked). A register that declares no `safeValue` behaves as always: with the cell in `FAULT` or stopped a coil that is on stays on. The gateway never writes a safe value by itself, and a safe value is **not a safety function**: nothing guarantees that the write arrives. Stopping the equipment is the job of the emergency stop and the safety PLC, not of this gateway.
 
 A write that was sent and not confirmed answers `write_in_doubt`: read the register before writing again.
