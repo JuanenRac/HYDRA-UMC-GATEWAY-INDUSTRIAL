@@ -26,7 +26,7 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-> **安全性とセキュリティの現状:** このエコシステムは認証された安全システムではありません。ハードウェアの E-STOP 経路、ファームウェアが強制する制限やインターロックはまだありません。動作コマンドで実機が動いたのは 3D プリンターとピックアンドプレース機だけで(CNC やレーザーは未実施)、ここでの停止はいずれも安全機能ではありません。ファームウェアイメージは CRC-32 と Ed25519 署名で検査し、リリースビルドは公開済みの開発用鍵を拒否します(リレーの先の URTC のブートローダーは共有鍵を使わなくなりました。メイン基板が公開鍵の表に対して Ed25519 のレコードを検証し、拡張ボードはメイン基板がそのイメージ自体を確認した場合にだけイメージをインストールします)。TLS と相互 TLS は任意で、既定では無効です。独自基板はまだ実装も試験もされていません。ここに書かれた内容を人の安全のために頼る前に、[セキュリティベースライン](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/SECURITY_BASELINE.md)と[脅威モデル](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/THREAT_MODEL.md)をお読みください。
+> **安全性とセキュリティの現状:** このエコシステムは認証された安全システムではありません。ハードウェアの E-STOP 経路、ファームウェアが強制する制限やインターロックはまだありません。動作コマンドはベンチ上で実機を動かし、停止させました。対象は独自ファームウェアの Parol6 アーム、3D プリンター、CNC、ピックアンドプレース機です(レーザーは未実施)。CAN による停止チェーンは実装済みですが、コンピューター上でしか試験していません。ここでの停止はいずれも安全機能ではありません。ファームウェアイメージは CRC-32 と Ed25519 署名で検査し、リリースビルドは公開済みの開発用鍵を拒否します(リレーの先の URTC のブートローダーは共有鍵を使わなくなりました。メイン基板が公開鍵の表に対して Ed25519 のレコードを検証し、拡張ボードはメイン基板がそのイメージ自体を確認した場合にだけイメージをインストールします)。TLS と相互 TLS は任意で、既定では無効です。独自基板はまだ実装も試験もされていません。ここに書かれた内容を人の安全のために頼る前に、[セキュリティベースライン](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/SECURITY_BASELINE.md)と[脅威モデル](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/THREAT_MODEL.md)をお読みください。
 
 ---
 
@@ -166,7 +166,7 @@ OPC-UA は `4840`、MQTT は `1883`、MTConnect は `5000` です。
 
 待ち受けポートは、まず `HYDRA_UMC_GATEWAY_PORT` から読み取ります。共有の `PORT` は最後の手段として引き続き使え、警告を表示します。そのため、複数のサービスで共有する環境ファイルがゲートウェイを他のサービスのポートへうっかり移すことはありません。コンテナのヘルスチェックも同じ順序に従います。
 
-Modbus TCP アダプターは、`GATEWAY_MODBUS_MAP_FILE` が機器とレジスターの宣言的なマップを指すまでオフです。プロトコル `Modbus` の `POST /command` は、名前（`modbus:<機器>/<レジスター>`）でレジスターを読み、工学単位に換算します。書き込みは別扱いでより厳格です。`GATEWAY_WRITES=1`、マップが固有の最小値・最大値付きで書き込み可能と宣言したレジスター、書き込みゲートの 2 段階とセル状態の確認、トークンの `admin` ロールが必要で、書いた値は機器から読み戻されます。戻ってこない値は受理ではなく `write_unverified` と報告されます。`GATEWAY_JOURNAL_URL` は各命令を照会可能なタイムラインとして HYDRA-UMC-DATALAKE に送り（`GET /command/journal` が最新を一覧）、`GATEWAY_STATUS_STREAM=1` は `GET /status/stream` を提供して、到達性の変化をクライアントのポーリングの代わりに Server-Sent Event で通知します。
+Modbus TCP アダプターは、`GATEWAY_MODBUS_MAP_FILE` が機器とレジスターの宣言的なマップを指すまでオフです。プロトコル `Modbus` の `POST /command` は、名前（`modbus:<機器>/<レジスター>`）でレジスターを読み、工学単位に換算します。書き込みは別扱いでより厳格です。`GATEWAY_WRITES=1`、マップが固有の最小値・最大値付きで書き込み可能と宣言したレジスター、書き込みゲートの 2 段階とセル状態の確認、トークンの `admin` ロールが必要で、書いた値は機器から読み戻されます。戻ってこない値は受理ではなく `write_unverified` と報告されます。`GATEWAY_JOURNAL_URL` は各命令を照会可能なタイムラインとして HYDRA-UMC-DATALAKE に送り（`GET /command/journal` が最新を一覧）、`GATEWAY_STATUS_STREAM=1` は `GET /status/stream` を提供して、到達性の変化をクライアントのポーリングの代わりに Server-Sent Event で通知します。レジスターには `safeValue`（安全値）も宣言できます。その値そのものの書き込みはセルがどの状態でも受け付けられ、ほかの規則は変わりません。安全機能ではありません。
 
 ファミリー共通のアイデンティティ（既定ではオフ）：`GATEWAY_IDENTITY_KEY_FILE` は HYDRA-UMC-SERVER の署名鍵（32 文字以上）を収めたファイルを指します。オンにするとすべてが閉じます。`GET /health`、`/status`、`/status/stream`、`/metrics`、`POST /command` には SERVER の署名付きトークンが必要です（viewer は読み取り、operator と administrator は命令できます）。ゲートウェイは `GATEWAY_JWT_SECRET` を必要としなくなり、アイデンティティが実行できる内容は `GATEWAY_IDENTITY_SCOPES` で決まります（既定では許可リストがすでに認めている操作のみ）。コンテナのプローブ（`dist/healthcheck.cjs`）は短命な独自トークンに署名します。
 

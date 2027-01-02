@@ -26,7 +26,7 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-> **安全与安防现状:**本生态系统不是经认证的安全系统。目前尚无硬件 E-STOP 通路,没有由固件强制执行的限位或联锁;运动指令仅在一台 3D 打印机和一台贴片机上驱动过真实机器(未在 CNC 或激光机上),这里的任何停止都不是安全功能;固件映像使用 CRC-32 和 Ed25519 签名校验,发布构建会拒绝已公开的开发密钥(中继之后的 URTC 引导程序不再使用共享密钥:主板用公钥表校验 Ed25519 记录,扩展板只有在主板确认了该确切映像之后才会安装它);TLS 与双向 TLS 均为可选项,默认关闭;自制电路板尚未组装或测试。在依赖此处任何说法来保障人身安全之前,请先阅读[安全基线](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/SECURITY_BASELINE.md)和[威胁模型](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/THREAT_MODEL.md)。
+> **安全与安防现状:**本生态系统不是经认证的安全系统。目前尚无硬件 E-STOP 通路,没有由固件强制执行的限位或联锁;运动指令已在测试台上驱动并停止过真实机器：运行自带固件的 Parol6 机械臂、一台 3D 打印机、一台 CNC 和一台贴片机(从未用于激光机)；基于 CAN 的停止链路已编写完成，但只在计算机上测试过,这里的任何停止都不是安全功能;固件映像使用 CRC-32 和 Ed25519 签名校验,发布构建会拒绝已公开的开发密钥(中继之后的 URTC 引导程序不再使用共享密钥:主板用公钥表校验 Ed25519 记录,扩展板只有在主板确认了该确切映像之后才会安装它);TLS 与双向 TLS 均为可选项,默认关闭;自制电路板尚未组装或测试。在依赖此处任何说法来保障人身安全之前,请先阅读[安全基线](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/SECURITY_BASELINE.md)和[威胁模型](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/THREAT_MODEL.md)。
 
 ---
 
@@ -161,7 +161,7 @@ docker compose up --build
 
 监听端口首先从 `HYDRA_UMC_GATEWAY_PORT` 读取。共享的 `PORT` 仍可作为最后手段并会打印警告，这样多个服务共用的环境文件就不会意外把网关移到另一个服务的端口上；容器健康检查遵循相同的顺序。
 
-Modbus TCP 适配器在 `GATEWAY_MODBUS_MAP_FILE` 指向设备与寄存器的声明式映射之前保持关闭：协议为 `Modbus` 的 `POST /command` 按名称（`modbus:<设备>/<寄存器>`）读取寄存器，并换算为工程单位。写入是分开的，也更严格：需要 `GATEWAY_WRITES=1`、映射中声明为可写且带有各自最小值和最大值的寄存器、写入门的两个步骤和单元状态检查、令牌中的 `admin` 角色，并且写入的值会从设备读回；未能读回的值报告为 `write_unverified`，绝不算作已接受。`GATEWAY_JOURNAL_URL` 把每条指令作为可查询的时间线发送到 HYDRA-UMC-DATALAKE（`GET /command/journal` 列出最新的），`GATEWAY_STATUS_STREAM=1` 提供 `GET /status/stream`，以 Server-Sent Event 推送可达性变化，而不必让客户端轮询。
+Modbus TCP 适配器在 `GATEWAY_MODBUS_MAP_FILE` 指向设备与寄存器的声明式映射之前保持关闭：协议为 `Modbus` 的 `POST /command` 按名称（`modbus:<设备>/<寄存器>`）读取寄存器，并换算为工程单位。写入是分开的，也更严格：需要 `GATEWAY_WRITES=1`、映射中声明为可写且带有各自最小值和最大值的寄存器、写入门的两个步骤和单元状态检查、令牌中的 `admin` 角色，并且写入的值会从设备读回；未能读回的值报告为 `write_unverified`，绝不算作已接受。`GATEWAY_JOURNAL_URL` 把每条指令作为可查询的时间线发送到 HYDRA-UMC-DATALAKE（`GET /command/journal` 列出最新的），`GATEWAY_STATUS_STREAM=1` 提供 `GET /status/stream`，以 Server-Sent Event 推送可达性变化，而不必让客户端轮询。寄存器还可以声明 `safeValue`（安全值）：在单元的任何状态下都接受写入该值，其他规则不变。它不是安全功能。
 
 家族共用的身份，默认关闭：`GATEWAY_IDENTITY_KEY_FILE` 指向保存 HYDRA-UMC-SERVER 签名密钥（至少 32 个字符）的文件。开启后一切都不再开放：`GET /health`、`/status`、`/status/stream`、`/metrics` 和 `POST /command` 都需要 SERVER 签发的令牌（viewer 只读，operator 或 administrator 可下达命令），网关不再需要 `GATEWAY_JWT_SECRET`，身份可执行的操作由 `GATEWAY_IDENTITY_SCOPES` 决定（默认只有允许列表已经允许的操作）。容器探针（`dist/healthcheck.cjs`）会自行签发短期令牌。
 
